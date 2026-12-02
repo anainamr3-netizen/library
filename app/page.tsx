@@ -1,14 +1,18 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { db } from "./firebase";
+import { db, auth, googleProvider } from "./firebase";
 import {
   collection,
   addDoc,
+  setDoc,
+  doc,
+  deleteDoc,
   getDocs,
   query,
   orderBy,
   serverTimestamp,
 } from "firebase/firestore";
+import { signInWithPopup, signOut, onAuthStateChanged, User } from "firebase/auth";
 
 const MAIN_TABS = [
   { code: "all", label: "All Books" },
@@ -26,6 +30,83 @@ interface Review {
   rating: number;
   comment: string;
   createdAt?: any;
+}
+function AuthorAvatar({
+  authorName,
+  photoUrl,
+  size = "md",
+}: {
+  authorName: string;
+  photoUrl?: string | null;
+  size?: "sm" | "md" | "lg";
+}) {
+  const [resolvedPhoto, setResolvedPhoto] = useState<string | null>(photoUrl || null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (photoUrl) {
+      setResolvedPhoto(photoUrl);
+      setFailed(false);
+      return;
+    }
+
+    let cancelled = false;
+    // Strip parentheses e.g. "കുമാരനാശാൻ (Kumaran Asan)" -> "Kumaran Asan" for Wikipedia lookup
+    const parenMatch = authorName.match(/\(([^)]+)\)/);
+    const lookupName = (parenMatch ? parenMatch[1] : authorName).trim();
+
+    if (!lookupName || lookupName === "Classic Author") return;
+
+    fetch(
+      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+        lookupName.replace(/\s+/g, "_")
+      )}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.thumbnail?.source) {
+          setResolvedPhoto(data.thumbnail.source);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authorName, photoUrl]);
+
+  const dims =
+    size === "sm"
+      ? "w-6 h-6 text-[10px]"
+      : size === "lg"
+      ? "w-20 h-20 text-2xl"
+      : "w-10 h-10 text-sm";
+
+  const initials = (authorName || "A")
+    .split(" ")
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+
+  if (resolvedPhoto && !failed) {
+    return (
+      <img
+        src={resolvedPhoto}
+        alt={authorName}
+        onError={() => setFailed(true)}
+        className={`${dims} rounded-full object-cover border border-white/20 shrink-0`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`${dims} rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0`}
+    >
+      {initials}
+    </div>
+  );
 }
 
 function BookCoverCard({
@@ -161,6 +242,13 @@ export default function Home() {
   const [showPublishForm, setShowPublishForm] = useState(false);
   const [readingBook, setReadingBook] = useState<any | null>(null);
   const [fontSize, setFontSize] = useState(18);
+  const [user, setUser] = useState<User | null>(null);
+  const [selectedAuthor, setSelectedAuthor] = useState<{
+    name: string;
+    authorId?: string | null;
+    photoUrl?: string | null;
+  } | null>(null);
+
   const [page, setPage] = useState(0);
   const [darkMode, setDarkMode] = useState(false);
 
@@ -255,6 +343,57 @@ export default function Home() {
   useEffect(() => {
     fetchBooksAndReviews();
   }, []);
+  // Track Google Sign-In state & sync author profile doc in Firestore
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      setUser(firebaseUser);
+      if (firebaseUser) {
+        setAuthor((prev) => prev || firebaseUser.displayName || "");
+        setReviewerName((prev) => prev || firebaseUser.displayName || "");
+        try {
+          await setDoc(
+            doc(db, "authors", firebaseUser.uid),
+            {
+              name: firebaseUser.displayName || "Indie Author",
+              photoUrl: firebaseUser.photoURL || null,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        } catch (err) {
+          console.error("Author profile sync failed:", err);
+        }
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const handleGoogleLogin = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: any) {
+      alert("Sign-in failed: " + err.message);
+    }
+  };
+
+  const handleLogout = async () => {
+    await signOut(auth);
+    setShowPublishForm(false);
+  };
+
+  const handleOpenAuthor = (
+    name: string,
+    authorId?: string | null,
+    photoUrl?: string | null,
+    e?: React.MouseEvent
+  ) => {
+    if (e) e.stopPropagation();
+    setReadingBook(null);
+    setSelectedAuthor({ name, authorId, photoUrl });
+    window.history.pushState({ author: name }, "", `?author=${encodeURIComponent(name)}`);
+    window.scrollTo({ top: 0 });
+  };
+
 
   useEffect(() => {
     const handlePopState = () => {
@@ -296,15 +435,21 @@ export default function Home() {
     window.scrollTo({ top: 0 });
   };
 
-  const handleCloseBook = () => {
+   const handleCloseBook = () => {
     setReadingBook(null);
+    setSelectedAuthor(null);
     setPage(0);
     window.history.pushState({}, "", "/");
     window.scrollTo({ top: 0 });
   };
 
-  const handlePublish = async (e: React.FormEvent) => {
+
+ const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) {
+      alert("Please sign in with Google first to publish your work.");
+      return;
+    }
     if (!title.trim() || !author.trim() || !content.trim()) return;
     setPublishing(true);
 
@@ -312,6 +457,8 @@ export default function Home() {
       await addDoc(collection(db, "books"), {
         title: title.trim(),
         author: author.trim(),
+        authorId: user.uid,
+        authorPhoto: user.photoURL || null,
         category: "Indie Writer",
         language,
         coverUrl: coverUrl.trim() || null,
@@ -319,7 +466,6 @@ export default function Home() {
         createdAt: serverTimestamp(),
       });
       setTitle("");
-      setAuthor("");
       setCoverUrl("");
       setContent("");
       setShowPublishForm(false);
@@ -330,6 +476,19 @@ export default function Home() {
     }
     setPublishing(false);
   };
+
+  const handleDeleteBook = async (bookId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm("Delete this work permanently?")) return;
+    try {
+      await deleteDoc(doc(db, "books", bookId));
+      if (readingBook?.id === bookId) handleCloseBook();
+      fetchBooksAndReviews();
+    } catch (err: any) {
+      alert("Could not delete: " + err.message);
+    }
+  };
+
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -564,9 +723,27 @@ const filteredBooks = useMemo(() => {
               <h1 className="text-3xl font-serif font-bold mt-1 mb-1">
                 {readingBook.title}
               </h1>
-              <p className={`text-sm ${darkMode ? "text-zinc-400" : "text-gray-600"}`}>
-                By {readingBook.author}
-              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  handleOpenAuthor(
+                    readingBook.author,
+                    readingBook.authorId,
+                    readingBook.authorPhoto
+                  )
+                }
+                className={`mt-1 inline-flex items-center gap-2 text-sm hover:underline cursor-pointer ${
+                  darkMode ? "text-indigo-400" : "text-indigo-600"
+                }`}
+              >
+                <AuthorAvatar
+                  authorName={readingBook.author}
+                  photoUrl={readingBook.authorPhoto}
+                  size="sm"
+                />
+                <span>By {readingBook.author} →</span>
+              </button>
+
             </div>
           )}
 
@@ -739,6 +916,105 @@ const filteredBooks = useMemo(() => {
       </div>
     );
   }
+   // --- AUTHOR PROFILE VIEW ---
+  if (selectedAuthor) {
+    const authorBooks = books.filter(
+      (b) =>
+        (selectedAuthor.authorId && b.authorId === selectedAuthor.authorId) ||
+        b.author?.toLowerCase() === selectedAuthor.name.toLowerCase()
+    );
+    const isIndieAuthor =
+      Boolean(selectedAuthor.authorId) ||
+      authorBooks.some((b) => b.category === "Indie Writer");
+
+    return (
+      <div
+        className={`min-h-screen ${
+          darkMode ? "bg-zinc-950 text-zinc-100" : "bg-white text-gray-900"
+        }`}
+      >
+        <main className="p-8 max-w-6xl mx-auto">
+          <button
+            onClick={handleCloseBook}
+            className={`text-sm font-medium hover:underline mb-6 cursor-pointer ${
+              darkMode ? "text-indigo-400" : "text-indigo-600"
+            }`}
+          >
+            ← Back to Library
+          </button>
+
+          <div
+            className={`flex flex-col sm:flex-row items-start sm:items-center gap-5 p-6 rounded-2xl border mb-8 ${
+              darkMode ? "bg-zinc-900 border-zinc-800" : "bg-gray-50 border-gray-200"
+            }`}
+          >
+            <AuthorAvatar
+              authorName={selectedAuthor.name}
+              photoUrl={selectedAuthor.photoUrl}
+              size="lg"
+            />
+            <div>
+              <span
+                className={`text-xs font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                  isIndieAuthor
+                    ? "bg-violet-600/20 text-violet-400"
+                    : "bg-emerald-600/20 text-emerald-500"
+                }`}
+              >
+                {isIndieAuthor ? "Community Author" : "Classic Author"}
+              </span>
+              <h1 className="text-2xl md:text-3xl font-bold mt-1">
+                {selectedAuthor.name}
+              </h1>
+              <p className={`text-sm mt-1 ${darkMode ? "text-zinc-400" : "text-gray-600"}`}>
+                {authorBooks.length} {authorBooks.length === 1 ? "work" : "works"} available in OpenShelf
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+            {authorBooks.map((book) => {
+              const isUserWork = book.category === "Indie Writer";
+              const isBookmarked = bookmarkedIds.includes(book.id);
+              const bookLang = (book.language || "en").toUpperCase();
+              const stat = ratingStatsByBook[book.id];
+
+              return (
+                <div
+                  key={book.id}
+                  onClick={() => handleOpenBook(book)}
+                  className={`border rounded-xl p-4 cursor-pointer flex flex-col justify-between ${
+                    darkMode
+                      ? "bg-zinc-900 border-zinc-800 hover:border-zinc-600"
+                      : "bg-white border-gray-200 hover:border-gray-400"
+                  }`}
+                >
+                  <div>
+                    <BookCoverCard
+                      book={book}
+                      isUserWork={isUserWork}
+                      isBookmarked={isBookmarked}
+                      bookLang={bookLang}
+                      onToggleBookmark={toggleBookmark}
+                    />
+                    <div className="flex items-center justify-between gap-1">
+                      <h2 className="font-semibold text-sm line-clamp-1">{book.title}</h2>
+                      {stat && (
+                        <span className="text-[11px] font-semibold text-amber-500 shrink-0">
+                          ★ {stat.avg}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </main>
+      </div>
+    );
+  }
+
  // --- LIBRARY CATALOG VIEW ---
   return (
     <div
@@ -777,12 +1053,56 @@ const filteredBooks = useMemo(() => {
             >
               {darkMode ? "☀️ Light" : "🌙 Dark"}
             </button>
-            <button
-              onClick={() => setShowPublishForm(!showPublishForm)}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg text-sm cursor-pointer"
-            >
-              {showPublishForm ? "Close Editor" : "+ Publish Your Work"}
-            </button>
+            {user ? (
+              <>
+                <button
+                  onClick={() => setShowPublishForm(!showPublishForm)}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg text-sm cursor-pointer"
+                >
+                  {showPublishForm ? "Close Editor" : "+ Publish Your Work"}
+                </button>
+                <button
+                  onClick={() =>
+                    handleOpenAuthor(
+                      user.displayName || "My Works",
+                      user.uid,
+                      user.photoURL
+                    )
+                  }
+                  title="View your author profile"
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
+                    darkMode
+                      ? "bg-zinc-900 border-zinc-700 text-zinc-200"
+                      : "bg-gray-50 border-gray-300 text-gray-800"
+                  }`}
+                >
+                  <AuthorAvatar
+                    authorName={user.displayName || "Author"}
+                    photoUrl={user.photoURL}
+                    size="sm"
+                  />
+                  <span className="hidden sm:inline">{user.displayName?.split(" ")[0]}</span>
+                </button>
+                <button
+                  onClick={handleLogout}
+                  className={`text-xs px-2.5 py-2 rounded-lg border cursor-pointer ${
+                    darkMode
+                      ? "border-zinc-700 text-zinc-400 hover:text-white"
+                      : "border-gray-300 text-gray-600 hover:text-black"
+                  }`}
+                >
+                  Sign Out
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={handleGoogleLogin}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg text-sm cursor-pointer"
+              >
+                Sign in with Google to Publish
+              </button>
+            )}
+
           </div>
         </div>
 
@@ -1018,13 +1338,37 @@ const filteredBooks = useMemo(() => {
                         </span>
                       )}
                     </div>
-                    <p
-                      className={`text-xs mt-0.5 line-clamp-1 ${
-                        darkMode ? "text-zinc-400" : "text-gray-500"
-                      }`}
-                    >
-                      {book.author}
-                    </p>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                      <button
+                        type="button"
+                        onClick={(e) =>
+                          handleOpenAuthor(
+                            book.author,
+                            book.authorId,
+                            book.authorPhoto,
+                            e
+                          )
+                        }
+                        className={`text-xs text-left line-clamp-1 hover:underline cursor-pointer ${
+                          darkMode
+                            ? "text-zinc-400 hover:text-indigo-400"
+                            : "text-gray-500 hover:text-indigo-600"
+                        }`}
+                      >
+                        {book.author}
+                      </button>
+
+                      {user && book.authorId === user.uid && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteBook(book.id, e)}
+                          className="text-[11px] text-red-500 hover:underline shrink-0 cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+
                   </div>
 
                   {savedPageNum > 0 && (

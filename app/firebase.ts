@@ -13,3 +13,8 @@ import { getFirestore } from "firebase/firestore";
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 export const db = getFirestore(app);
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
+
+// Keep your existing initializeApp and getFirestore(app) lines, then add:
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
