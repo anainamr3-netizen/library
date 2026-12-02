@@ -1129,6 +1129,58 @@ const filteredBooks = useMemo(() => {
               {darkMode ? "☀️ Light" : "🌙 Dark"}
             </button>
 
+            {user ? (
+              <>
+                <button
+                  onClick={() => setShowPublishForm(!showPublishForm)}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2.5 rounded-xl text-sm cursor-pointer"
+                >
+                  {showPublishForm ? "Close Editor" : "+ Publish Your Work"}
+                </button>
+                <button
+                  onClick={() =>
+                    handleOpenAuthor(
+                      user.displayName || "My Works",
+                      user.uid,
+                      user.photoURL
+                    )
+                  }
+                  title="View your author profile"
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer ${
+                    darkMode
+                      ? "bg-[#131620] border-zinc-800 text-zinc-200"
+                      : "bg-white border-stone-300 text-stone-800"
+                  }`}
+                >
+                  <AuthorAvatar
+                    authorName={user.displayName || "Author"}
+                    photoUrl={user.photoURL}
+                    size="sm"
+                  />
+                  <span className="hidden sm:inline">{user.displayName?.split(" ")[0]}</span>
+                </button>
+                <button
+                  onClick={handleLogout}
+                  className={`text-xs px-3 py-2.5 rounded-xl border cursor-pointer ${
+                    darkMode
+                      ? "border-zinc-800 text-zinc-400 hover:text-white"
+                      : "border-stone-300 text-stone-600 hover:text-black"
+                  }`}
+                >
+                  Sign Out
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={handleGoogleLogin}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2.5 rounded-xl text-sm cursor-pointer"
+              >
+                Sign in with Google to Publish
+              </button>
+            )}
+          </div>
+        </div>
+
 
         {/* Main Navigation Tabs */}
         <div
