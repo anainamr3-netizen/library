@@ -106,11 +106,55 @@ function BookCoverCard({
     </div>
   );
 }
+const FAMOUS_KEYWORDS = [
+  "pride and prejudice", "frankenstein", "dracula", "sherlock holmes",
+  "moby-dick", "moby dick", "dorian gray", "alice's adventures in wonderland",
+  "time machine", "war of the worlds", "jane eyre", "wuthering heights",
+  "great expectations", "tale of two cities", "crime and punishment",
+  "brothers karamazov", "war and peace", "anna karenina", "odyssey",
+  "iliad", "count of monte cristo", "three musketeers", "little women",
+  "treasure island", "jekyll and hyde", "heart of darkness",
+  "call of the wild", "huckleberry finn", "tom sawyer",
+  "romeo and juliet", "hamlet", "macbeth", "metamorphosis",
+  "art of war", "meditations", "republic", "divine comedy",
+  "don quixote", "les misérables", "les miserables", "scarlet letter",
+  // Malayalam
+  "വീണപൂവ്", "നളിനി", "ലീല", "കരുണ", "ചണ്ഡാലഭിക്ഷുകി", "ദുരവസ്ഥ",
+  "രമണൻ", "ഇന്ദുലേഖ", "മാർത്താണ്ഡവർമ്മ", "ഐതിഹ്യമാല", "അദ്ധ്യാത്മരാമായണം",
+  "മഹാഭാരതം", "കുമാരനാശാൻ", "വള്ളത്തോൾ", "ചങ്ങമ്പുഴ", "എഴുത്തച്ഛൻ",
+  // Hindi
+  "गोदान", "गबन", "निर्मला", "सेवासदन", "कफ़न", "पूस की रात", "ईदगाह",
+  "कामायनी", "मधुशाला", "रश्मिरथी", "चन्द्रकान्ता", "गीतांजलि",
+  "प्रेमचंद", "जयशंकर प्रसाद", "रवीन्द्रनाथ", "महादेवी वर्मा", "कबीर", "तुलसीदास",
+];
 
+function getPopularityScore(book: any, ratingStat?: { sum: number; count: number; avg: string }): number {
+  const titleLower = (book.title || "").toLowerCase();
+  const authorLower = (book.author || "").toLowerCase();
+  let score = 0;
+
+  const matchIndex = FAMOUS_KEYWORDS.findIndex(
+    (kw) => titleLower.includes(kw) || authorLower.includes(kw)
+  );
+  if (matchIndex !== -1) {
+    score += 1000 - matchIndex * 5;
+  }
+
+  if (ratingStat && ratingStat.count > 0) {
+    score += Number(ratingStat.avg) * 25 + ratingStat.count * 10;
+  }
+
+  const len = (book.content || "").length;
+  if (len > 100000) score += 30;
+  else if (len > 30000) score += 15;
+
+  return score;
+}
 export default function Home() {
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState("all");
   const [activeCategory, setActiveCategory] = useState("All");
+  const [sortBy, setSortBy] = useState<"featured" | "rating" | "newest">("featured");
   const [books, setBooks] = useState<any[]>([]);
   const [allReviews, setAllReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
@@ -363,23 +407,38 @@ export default function Home() {
     return Array.from(set);
   }, [books, activeTab, bookmarkedIds]);
 
-  const filteredBooks = books.filter((book) => {
-    const bookLang = book.language || "en";
-    const matchesTab =
-      activeTab === "all"
-        ? true
-        : activeTab === "user_works"
-        ? book.category === "Indie Writer"
-        : activeTab === "bookmarks"
-        ? bookmarkedIds.includes(book.id)
-        : bookLang === activeTab;
-    const matchesCategory =
-      activeCategory === "All" || (book.category || "Indie Writer") === activeCategory;
-    const matchesSearch =
-      book.title?.toLowerCase().includes(search.toLowerCase()) ||
-      book.author?.toLowerCase().includes(search.toLowerCase());
-    return matchesTab && matchesCategory && matchesSearch;
-  });
+const filteredBooks = useMemo(() => {
+    const matched = books.filter((book) => {
+      const bookLang = book.language || "en";
+      const matchesTab =
+        activeTab === "all"
+          ? true
+          : activeTab === "user_works"
+          ? book.category === "Indie Writer"
+          : activeTab === "bookmarks"
+          ? bookmarkedIds.includes(book.id)
+          : bookLang === activeTab;
+      const matchesCategory =
+        activeCategory === "All" || (book.category || "Indie Writer") === activeCategory;
+      const matchesSearch =
+        book.title?.toLowerCase().includes(search.toLowerCase()) ||
+        book.author?.toLowerCase().includes(search.toLowerCase());
+      return matchesTab && matchesCategory && matchesSearch;
+    });
+
+    if (sortBy === "newest") return matched;
+
+    return [...matched].sort((a, b) => {
+      const statA = ratingStatsByBook[a.id];
+      const statB = ratingStatsByBook[b.id];
+      if (sortBy === "rating") {
+        const avgDiff = Number(statB?.avg || 0) - Number(statA?.avg || 0);
+        if (avgDiff !== 0) return avgDiff;
+        return (statB?.count || 0) - (statA?.count || 0);
+      }
+      return getPopularityScore(b, statB) - getPopularityScore(a, statA);
+    });
+  }, [books, activeTab, activeCategory, search, bookmarkedIds, sortBy, ratingStatsByBook]);
   // --- READER VIEW + REVIEWS ---
   if (readingBook) {
     const isBookmarked = bookmarkedIds.includes(readingBook.id);
@@ -769,6 +828,29 @@ export default function Home() {
               </button>
             );
           })}
+        </div>
+{/* Sort Controls */}
+        <div className="flex flex-wrap items-center gap-2 text-xs mb-4">
+          <span className={darkMode ? "text-zinc-400" : "text-gray-500"}>Sort by:</span>
+          {[
+            { id: "featured", label: "⭐ Most Famous" },
+            { id: "rating", label: "★ Top Rated" },
+            { id: "newest", label: "🕒 Newest" },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              onClick={() => setSortBy(opt.id as "featured" | "rating" | "newest")}
+              className={`px-3 py-1 rounded-full font-medium cursor-pointer ${
+                sortBy === opt.id
+                  ? "bg-amber-500 text-white"
+                  : darkMode
+                  ? "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+                  : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
 
         {/* Sub-Category Pills */}
