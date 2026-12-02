@@ -31,6 +31,53 @@ interface Review {
   comment: string;
   createdAt?: any;
 }
+function OpenShelfLogo({ darkMode }: { darkMode: boolean }) {
+  return (
+    <div className="inline-flex items-center gap-3 mb-2">
+      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-500 to-indigo-600 p-[2px] shadow-md">
+        <div
+          className={`w-full h-full rounded-[14px] flex items-center justify-center ${
+            darkMode ? "bg-[#131620]" : "bg-[#FAF7F2]"
+          }`}
+        >
+          <svg
+            viewBox="0 0 32 32"
+            fill="none"
+            className="w-6 h-6"
+            aria-hidden="true"
+          >
+            {/* Open Book Pages */}
+            <path
+              d="M4 8.5C4 7.67 4.67 7 5.5 7H13C14.66 7 16 8.34 16 10V24.5C16 23.4 15.1 22.5 14 22.5H5.5C4.67 22.5 4 21.83 4 21V8.5Z"
+              fill={darkMode ? "#FBBF24" : "#D97706"}
+              fillOpacity="0.9"
+            />
+            <path
+              d="M28 8.5C28 7.67 27.33 7 26.5 7H19C17.34 7 16 8.34 16 10V24.5C16 23.4 16.9 22.5 18 22.5H26.5C27.33 22.5 28 21.83 28 21V8.5Z"
+              fill={darkMode ? "#818CF8" : "#4F46E5"}
+              fillOpacity="0.9"
+            />
+            {/* Center Bookmark Ribbon */}
+            <path
+              d="M15 6H17V15L16 13.8L15 15V6Z"
+              fill="#F43F5E"
+            />
+          </svg>
+        </div>
+      </div>
+      <span
+        className={`text-xs font-semibold uppercase tracking-[0.2em] px-2.5 py-1 rounded-full border ${
+          darkMode
+            ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
+            : "bg-amber-500/10 border-amber-600/20 text-amber-800"
+        }`}
+      >
+        EN • മലയാളം • हिन्दी
+      </span>
+    </div>
+  );
+}
+
 function AuthorAvatar({
   authorName,
   photoUrl,
@@ -124,20 +171,27 @@ function BookCoverCard({
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
-  // Use custom coverUrl if provided, otherwise query Open Library Covers API by title + author
   const cleanQueryTitle = (book.title || "").split(":")[0].trim();
   const openLibraryUrl = `https://covers.openlibrary.org/b/title/${encodeURIComponent(
     cleanQueryTitle
   )}-L.jpg?default=false`;
   const coverSrc = book.coverUrl || openLibraryUrl;
 
+  const fallbackTheme = isUserWork
+    ? "bg-gradient-to-br from-violet-900 via-indigo-900 to-slate-900"
+    : bookLang === "ML"
+    ? "bg-gradient-to-br from-teal-900 via-emerald-900 to-slate-900"
+    : bookLang === "HI"
+    ? "bg-gradient-to-br from-amber-900 via-orange-900 to-stone-900"
+    : "bg-gradient-to-br from-slate-800 via-emerald-950 to-zinc-900";
+
   return (
     <div
-      className={`relative w-full h-56 rounded-lg mb-3 overflow-hidden flex flex-col justify-between ${
-        isUserWork ? "bg-violet-900" : "bg-emerald-900"
-      } text-white`}
+      className={`relative w-full h-56 rounded-xl mb-3.5 overflow-hidden flex flex-col justify-between shadow-sm ${fallbackTheme} text-white`}
     >
-      {/* Real Cover Image (automatically hides if unavailable or 1x1 pixel) */}
+      {/* Subtle Book Spine Crease on Left */}
+      <div className="absolute inset-y-0 left-0 w-2.5 bg-gradient-to-r from-black/40 via-white/10 to-transparent z-20 pointer-events-none" />
+
       {!imgFailed && coverSrc && (
         <img
           src={coverSrc}
@@ -151,13 +205,13 @@ function BookCoverCard({
         />
       )}
 
-      {/* Subtle top bar for language & bookmark */}
-      <div className="relative z-10 flex items-center justify-between p-2.5 bg-black/45 text-[10px] uppercase tracking-widest">
-        <span className="truncate font-medium">
-          {isUserWork ? "User Work" : book.category || "Classic"}
+      {/* Top Tag & Bookmark Bar */}
+      <div className="relative z-10 flex items-center justify-between pl-4 pr-2.5 py-2 bg-black/50 text-[10px] uppercase tracking-widest">
+        <span className="truncate font-semibold text-amber-200/95">
+          {isUserWork ? "Indie Work" : book.category || "Classic"}
         </span>
         <div className="flex items-center gap-1.5 ml-1">
-          <span className="px-1.5 py-0.5 rounded bg-white/20 font-semibold">
+          <span className="px-1.5 py-0.5 rounded bg-white/15 font-semibold">
             {bookLang}
           </span>
           <button
@@ -166,8 +220,8 @@ function BookCoverCard({
             onClick={(e) => onToggleBookmark(book.id, e)}
             className={`px-1.5 py-0.5 rounded text-xs cursor-pointer ${
               isBookmarked
-                ? "bg-amber-400 text-gray-900 font-bold"
-                : "bg-white/20 text-white hover:bg-white/35"
+                ? "bg-amber-400 text-gray-950 font-bold"
+                : "bg-white/15 text-white hover:bg-white/30"
             }`}
           >
             {isBookmarked ? "★" : "☆"}
@@ -175,13 +229,18 @@ function BookCoverCard({
         </div>
       </div>
 
-      {/* Typographic Title & Author (shown when no cover image exists) */}
+      {/* Ornamental Typographic Cover when no external image exists */}
       {imgFailed && (
-        <div className="relative z-10 p-4 pt-1 flex-1 flex flex-col justify-between">
-          <h3 className="font-serif text-lg font-bold leading-snug line-clamp-3">
-            {book.title}
-          </h3>
-          <p className="text-xs opacity-90 italic line-clamp-1">{book.author}</p>
+        <div className="relative z-10 pl-5 pr-4 py-4 flex-1 flex flex-col justify-between border-t border-white/10">
+          <div>
+            <div className="w-6 h-0.5 bg-amber-400/70 mb-2.5 rounded-full" />
+            <h3 className="font-serif text-lg font-bold leading-snug line-clamp-3 tracking-tight">
+              {book.title}
+            </h3>
+          </div>
+          <p className="text-xs text-amber-100/80 italic line-clamp-1 border-t border-white/10 pt-2">
+            {book.author}
+          </p>
         </div>
       )}
     </div>
@@ -1018,93 +1077,58 @@ const filteredBooks = useMemo(() => {
  // --- LIBRARY CATALOG VIEW ---
   return (
     <div
-      className={`min-h-screen ${
-        darkMode ? "bg-zinc-950 text-zinc-100" : "bg-white text-gray-900"
+      className={`min-h-screen transition-colors duration-200 ${
+        darkMode
+          ? "bg-[#0B0D12] text-zinc-100"
+          : "bg-[#FAF7F2] text-stone-900"
       }`}
     >
-      <main className="p-8 max-w-6xl mx-auto">
-        <div className="flex flex-col md:flex-row md:items-center justify-between mb-6 gap-4">
+      {/* Subtle Top Accent Ribbon */}
+      <div className="h-1.5 w-full bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600" />
+
+      <main className="px-5 py-8 md:p-10 max-w-6xl mx-auto">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between mb-8 gap-6">
           <div>
-            <h1 className="text-3xl font-bold">OpenShelf Library</h1>
-            <p className={darkMode ? "text-zinc-400" : "text-gray-600"}>
+            <OpenShelfLogo darkMode={darkMode} />
+            <h1 className="font-serif text-4xl md:text-5xl font-bold tracking-tight mt-1">
+              OpenShelf{" "}
+              <span className="bg-gradient-to-r from-amber-600 to-indigo-600 bg-clip-text text-transparent">
+                Library
+              </span>
+            </h1>
+            <p
+              className={`mt-1.5 text-sm md:text-base ${
+                darkMode ? "text-zinc-400" : "text-stone-600"
+              }`}
+            >
               Read and share free stories.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+
+          <div className="flex flex-wrap items-center gap-2.5">
             <input
               type="text"
               placeholder="Search title or author..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className={`border rounded-lg px-4 py-2 text-sm ${
+              className={`border rounded-xl px-4 py-2.5 text-sm shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-500/40 ${
                 darkMode
-                  ? "bg-zinc-900 border-zinc-700 text-zinc-100 placeholder-zinc-500"
-                  : "bg-white border-gray-300 text-gray-900"
+                  ? "bg-[#131620] border-zinc-800 text-zinc-100 placeholder-zinc-500"
+                  : "bg-white border-stone-300 text-stone-900 placeholder-stone-400"
               }`}
             />
             <button
               onClick={toggleDarkMode}
               title="Toggle Dark Mode"
-              className={`px-3 py-2 rounded-lg text-sm font-medium border cursor-pointer ${
+              className={`px-3.5 py-2.5 rounded-xl text-sm font-medium border cursor-pointer shadow-xs ${
                 darkMode
-                  ? "bg-zinc-900 border-zinc-700 text-zinc-200 hover:bg-zinc-800"
-                  : "bg-gray-100 border-gray-300 text-gray-800 hover:bg-gray-200"
+                  ? "bg-[#131620] border-zinc-800 text-amber-300 hover:bg-zinc-800"
+                  : "bg-white border-stone-300 text-stone-800 hover:bg-stone-100"
               }`}
             >
               {darkMode ? "☀️ Light" : "🌙 Dark"}
             </button>
-            {user ? (
-              <>
-                <button
-                  onClick={() => setShowPublishForm(!showPublishForm)}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg text-sm cursor-pointer"
-                >
-                  {showPublishForm ? "Close Editor" : "+ Publish Your Work"}
-                </button>
-                <button
-                  onClick={() =>
-                    handleOpenAuthor(
-                      user.displayName || "My Works",
-                      user.uid,
-                      user.photoURL
-                    )
-                  }
-                  title="View your author profile"
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
-                    darkMode
-                      ? "bg-zinc-900 border-zinc-700 text-zinc-200"
-                      : "bg-gray-50 border-gray-300 text-gray-800"
-                  }`}
-                >
-                  <AuthorAvatar
-                    authorName={user.displayName || "Author"}
-                    photoUrl={user.photoURL}
-                    size="sm"
-                  />
-                  <span className="hidden sm:inline">{user.displayName?.split(" ")[0]}</span>
-                </button>
-                <button
-                  onClick={handleLogout}
-                  className={`text-xs px-2.5 py-2 rounded-lg border cursor-pointer ${
-                    darkMode
-                      ? "border-zinc-700 text-zinc-400 hover:text-white"
-                      : "border-gray-300 text-gray-600 hover:text-black"
-                  }`}
-                >
-                  Sign Out
-                </button>
-              </>
-            ) : (
-              <button
-                onClick={handleGoogleLogin}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg text-sm cursor-pointer"
-              >
-                Sign in with Google to Publish
-              </button>
-            )}
 
-          </div>
-        </div>
 
         {/* Main Navigation Tabs */}
         <div
@@ -1315,10 +1339,10 @@ const filteredBooks = useMemo(() => {
                 <div
                   key={book.id}
                   onClick={() => handleOpenBook(book)}
-                  className={`border rounded-xl p-4 cursor-pointer flex flex-col justify-between [content-visibility:auto] [contain-intrinsic-size:320px] ${
+                  className={`group border rounded-2xl p-3.5 cursor-pointer flex flex-col justify-between transition-transform duration-150 hover:-translate-y-1 shadow-xs [content-visibility:auto] [contain-intrinsic-size:320px] ${
                     darkMode
-                      ? "bg-zinc-900 border-zinc-800 hover:border-zinc-600"
-                      : "bg-white border-gray-200 hover:border-gray-400"
+                      ? "bg-[#131620] border-zinc-800/90 hover:border-amber-500/40"
+                      : "bg-white border-stone-200/90 hover:border-amber-500/50 hover:shadow-md"
                   }`}
                 >
                   <div>
