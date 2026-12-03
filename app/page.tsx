@@ -50,6 +50,11 @@ function toAuthorSlug(name: string): string {
     .replace(/^-|-$/g, "");
 }
 
+function getCharsPerPage(fontSize: number): number {
+  const scaled = Math.round(2500 * (18 / Math.max(14, fontSize)));
+  return Math.max(1200, Math.min(3400, scaled));
+}
+
 function OpenShelfLogo({ darkMode }: { darkMode: boolean }) {
   return (
     <div className="inline-flex items-center gap-3">
@@ -321,11 +326,13 @@ export default function Home() {
     bio?: string | null;
   } | null>(null);
 
-  const [page, setPage] = useState(0);
+  // Character-offset tracking so reading spot & bookmarks survive font-size changes
+  const [charOffset, setCharOffset] = useState(0);
   const [darkMode, setDarkMode] = useState(true);
 
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
-  const [savedPages, setSavedPages] = useState<Record<string, number>>({});
+  const [savedOffsets, setSavedOffsets] = useState<Record<string, number>>({});
+  const [spotBookmarks, setSpotBookmarks] = useState<Record<string, number>>({});
 
   const [publishing, setPublishing] = useState(false);
   const [title, setTitle] = useState("");
@@ -344,8 +351,25 @@ export default function Home() {
       const rawBookmarks = localStorage.getItem("openshelf_bookmarks");
       if (rawBookmarks) setBookmarkedIds(JSON.parse(rawBookmarks));
 
-      const rawPages = localStorage.getItem("openshelf_pages");
-      if (rawPages) setSavedPages(JSON.parse(rawPages));
+      // Load character offsets (and seamlessly migrate any legacy page numbers)
+      const rawOffsets = localStorage.getItem("openshelf_offsets_v1");
+      if (rawOffsets) {
+        setSavedOffsets(JSON.parse(rawOffsets));
+      } else {
+        const rawLegacyPages = localStorage.getItem("openshelf_pages");
+        if (rawLegacyPages) {
+          const parsedPages = JSON.parse(rawLegacyPages);
+          const migrated: Record<string, number> = {};
+          for (const [id, pg] of Object.entries(parsedPages)) {
+            migrated[id] = Number(pg) * 2500;
+          }
+          setSavedOffsets(migrated);
+          localStorage.setItem("openshelf_offsets_v1", JSON.stringify(migrated));
+        }
+      }
+
+      const rawSpots = localStorage.getItem("openshelf_spot_bookmarks_v1");
+      if (rawSpots) setSpotBookmarks(JSON.parse(rawSpots));
 
       const savedTheme = localStorage.getItem("openshelf_dark");
       if (savedTheme !== null) setDarkMode(savedTheme === "true");
@@ -391,12 +415,31 @@ export default function Home() {
     });
   };
 
-  const updateSavedPage = (bookId: string, newPage: number) => {
-    setPage(newPage);
-    setSavedPages((prev) => {
-      const updated = { ...prev, [bookId]: newPage };
+  const updateSavedOffset = (bookId: string, newOffset: number) => {
+    const safeOffset = Math.max(0, newOffset);
+    setCharOffset(safeOffset);
+    setSavedOffsets((prev) => {
+      const updated = { ...prev, [bookId]: safeOffset };
       try {
-        localStorage.setItem("openshelf_pages", JSON.stringify(updated));
+        localStorage.setItem("openshelf_offsets_v1", JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  };
+
+  const toggleSpotBookmark = (bookId: string, currentOffset: number) => {
+    setSpotBookmarks((prev) => {
+      const updated = { ...prev };
+      if (updated[bookId] !== undefined && Math.abs(updated[bookId] - currentOffset) < 200) {
+        delete updated[bookId];
+      } else {
+        updated[bookId] = currentOffset;
+        if (!bookmarkedIds.includes(bookId)) {
+          toggleBookmark(bookId);
+        }
+      }
+      try {
+        localStorage.setItem("openshelf_spot_bookmarks_v1", JSON.stringify(updated));
       } catch {}
       return updated;
     });
@@ -427,6 +470,7 @@ export default function Home() {
         localStorage.setItem("openshelf_authors_v1", JSON.stringify(fetchedAuthors));
       } catch {}
 
+      // Stream ALL books in safe batches of 50 (no orderBy so books without createdAt are never excluded)
       const collected: any[] = [];
       let lastDoc: any = null;
       const BATCH_SIZE = 50;
@@ -540,19 +584,19 @@ export default function Home() {
       const bookId = params.get("book");
       if (!bookId) {
         setReadingBook(null);
-        setPage(0);
+        setCharOffset(0);
       } else {
         const found = books.find((b) => b.id === bookId);
         if (found) {
           setReadingBook(found);
-          setPage(savedPages[found.id] || 0);
+          setCharOffset(savedOffsets[found.id] ?? spotBookmarks[found.id] ?? 0);
         }
       }
     };
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [books, savedPages]);
+  }, [books, savedOffsets, spotBookmarks]);
 
   useEffect(() => {
     if (books.length === 0) return;
@@ -562,7 +606,7 @@ export default function Home() {
       const found = books.find((b) => b.id === bookId && b.content);
       if (found) {
         setReadingBook(found);
-        setPage(savedPages[found.id] || 0);
+        setCharOffset(savedOffsets[found.id] ?? spotBookmarks[found.id] ?? 0);
       }
     }
   }, [books]);
@@ -570,7 +614,7 @@ export default function Home() {
   const handleOpenBook = (book: any) => {
     if (!book.content) return;
     setReadingBook(book);
-    setPage(savedPages[book.id] || 0);
+    setCharOffset(savedOffsets[book.id] ?? spotBookmarks[book.id] ?? 0);
     window.history.pushState({ bookId: book.id }, "", `?book=${book.id}`);
     window.scrollTo({ top: 0 });
   };
@@ -578,7 +622,7 @@ export default function Home() {
   const handleCloseBook = () => {
     setReadingBook(null);
     setSelectedAuthor(null);
-    setPage(0);
+    setCharOffset(0);
     window.history.pushState({}, "", "/");
     window.scrollTo({ top: 0 });
   };
@@ -748,9 +792,8 @@ export default function Home() {
     });
   }, [books, activeScene, selectedLang, activeCategory, search, bookmarkedIds, sortBy, ratingStatsByBook]);
 
-  // --- READER VIEW + REVIEWS ---
+  // --- READER VIEW + CHARACTER-OFFSET MEMORY & SPOT BOOKMARKS ---
   if (readingBook) {
-    const isBookmarked = bookmarkedIds.includes(readingBook.id);
     const bookReviews = allReviews.filter((r) => r.bookId === readingBook.id);
     const bookStat = ratingStatsByBook[readingBook.id];
     const authorMeta = authorsByName.get((readingBook.author || "").trim().toLowerCase());
@@ -763,13 +806,19 @@ export default function Home() {
       )
       .trim();
 
-    const CHARS_PER_PAGE = 2500;
-    const totalPages = Math.max(1, Math.ceil(cleanText.length / CHARS_PER_PAGE));
-    const safePage = Math.min(page, totalPages - 1);
-    const pageText = cleanText.slice(
-      safePage * CHARS_PER_PAGE,
-      (safePage + 1) * CHARS_PER_PAGE
-    );
+    const charsPerPage = getCharsPerPage(fontSize);
+    const totalPages = Math.max(1, Math.ceil(cleanText.length / charsPerPage));
+    const safeOffset = Math.max(0, Math.min(charOffset, Math.max(0, cleanText.length - 1)));
+    const safePage = Math.min(totalPages - 1, Math.floor(safeOffset / charsPerPage));
+
+    const pageStart = safePage * charsPerPage;
+    const pageText = cleanText.slice(pageStart, pageStart + charsPerPage);
+
+    const savedSpotOffset = spotBookmarks[readingBook.id];
+    const hasSpotHere =
+      savedSpotOffset !== undefined &&
+      savedSpotOffset >= pageStart &&
+      savedSpotOffset < pageStart + charsPerPage;
 
     return (
       <div
@@ -804,17 +853,27 @@ export default function Home() {
                 {darkMode ? "☀️" : "🌙"}
               </button>
               <button
-                onClick={() => toggleBookmark(readingBook.id)}
+                onClick={() => toggleSpotBookmark(readingBook.id, pageStart)}
+                title="Bookmark this exact spot"
                 className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer ${
-                  isBookmarked
+                  hasSpotHere
                     ? "bg-amber-300 text-stone-950 font-semibold"
                     : darkMode
                     ? "bg-white/10 text-stone-200"
                     : "bg-stone-100 text-stone-700"
                 }`}
               >
-                {isBookmarked ? "★ Saved" : "☆ Save"}
+                {hasSpotHere ? "🔖 Marked" : "🔖 Mark Spot"}
               </button>
+              {savedSpotOffset !== undefined && !hasSpotHere && (
+                <button
+                  onClick={() => updateSavedOffset(readingBook.id, savedSpotOffset)}
+                  title="Jump to saved spot"
+                  className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-400 cursor-pointer"
+                >
+                  Go to Mark
+                </button>
+              )}
               <span className={`text-xs mx-1.5 ${darkMode ? "text-stone-400" : "text-stone-500"}`}>
                 {safePage + 1}/{totalPages}
               </span>
@@ -904,7 +963,8 @@ export default function Home() {
             <button
               disabled={safePage === 0}
               onClick={() => {
-                updateSavedPage(readingBook.id, Math.max(0, safePage - 1));
+                const prevPage = Math.max(0, safePage - 1);
+                updateSavedOffset(readingBook.id, prevPage * charsPerPage);
                 window.scrollTo({ top: 0 });
               }}
               className={`px-5 py-2.5 rounded-full text-sm font-medium disabled:opacity-35 cursor-pointer ${
@@ -921,7 +981,8 @@ export default function Home() {
             <button
               disabled={safePage >= totalPages - 1}
               onClick={() => {
-                updateSavedPage(readingBook.id, Math.min(totalPages - 1, safePage + 1));
+                const nextPage = Math.min(totalPages - 1, safePage + 1);
+                updateSavedOffset(readingBook.id, nextPage * charsPerPage);
                 window.scrollTo({ top: 0 });
               }}
               className="px-5 py-2.5 rounded-full bg-amber-300 text-stone-950 text-sm font-semibold disabled:opacity-35 cursor-pointer"
@@ -1148,7 +1209,7 @@ export default function Home() {
     );
   }
 
-  // --- LIBRARY CATALOG VIEW (Matte Ambient iOS Aesthetic) ---
+  // --- LIBRARY CATALOG VIEW ---
   return (
     <div
       className={`min-h-screen pb-24 md:pb-12 transition-colors duration-200 ${
@@ -1156,7 +1217,7 @@ export default function Home() {
       }`}
     >
       <main className="px-4 pt-5 pb-8 md:p-10 max-w-5xl mx-auto">
-        {/* Top Ambient Header Card (Philips Hue / iOS Style) */}
+        {/* Top Ambient Header Card */}
         <div
           className={`rounded-[28px] p-5 md:p-7 mb-7 transition-all ${
             darkMode
@@ -1176,7 +1237,6 @@ export default function Home() {
               </p>
             </div>
 
-            {/* Circular iOS Action Pills */}
             <div className="flex items-center gap-2">
               <button
                 onClick={toggleDarkMode}
@@ -1247,7 +1307,6 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Search & Compact Language Selector Row */}
           <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
             <input
               type="text"
@@ -1290,7 +1349,7 @@ export default function Home() {
           </div>
         </div>
 
-        {/* MY SHELVES (Hue "My Scenes" Style Square Tiles — Clean Icons, No Counters) */}
+        {/* MY SHELVES (Clean Icons, No Global Counters) */}
         <div className="mb-6">
           <p
             className={`text-[11px] font-semibold uppercase tracking-[0.16em] mb-3 px-1 ${
@@ -1358,7 +1417,7 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Sort & Genre Filter Pills (Hidden when viewing Authors directory) */}
+        {/* Sort & Genre Filter Pills */}
         {activeScene !== "authors" && (
           <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6 no-scrollbar">
             {[
@@ -1490,7 +1549,7 @@ export default function Home() {
           </form>
         )}
 
-        {/* AUTHORS DIRECTORY GRID (No work counters on directory cards) */}
+        {/* AUTHORS DIRECTORY GRID */}
         {activeScene === "authors" ? (
           filteredAuthors.length === 0 ? (
             <div
@@ -1537,7 +1596,6 @@ export default function Home() {
             </div>
           )
         ) : loading && books.length === 0 ? (
-          /* Instant Skeleton Cards while initial batch loads */
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-5">
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
@@ -1582,7 +1640,7 @@ export default function Home() {
               {filteredBooks.slice(0, visibleLimit).map((book) => {
                 const isUserWork = book.category === "Indie Writer";
                 const isBookmarked = bookmarkedIds.includes(book.id);
-                const savedPageNum = savedPages[book.id];
+                const savedOffsetVal = savedOffsets[book.id] || 0;
                 const bookLang = (book.language || "en").toUpperCase();
                 const stat = ratingStatsByBook[book.id];
 
@@ -1646,9 +1704,9 @@ export default function Home() {
                       </div>
                     </div>
 
-                    {savedPageNum > 0 && (
+                    {savedOffsetVal > 0 && (
                       <p className="text-[11px] font-medium mt-2 px-1 text-amber-400">
-                        Page {savedPageNum + 1} ›
+                        Continue reading ›
                       </p>
                     )}
                   </div>
