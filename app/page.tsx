@@ -11,6 +11,7 @@ import {
   query,
   orderBy,
   limit,
+  startAfter,
   increment,
   serverTimestamp,
 } from "firebase/firestore";
@@ -403,36 +404,17 @@ export default function Home() {
 
   const fetchBooksAndReviews = async () => {
     try {
-      const fastQuery = query(
-        collection(db, "books"),
-        orderBy("createdAt", "desc"),
-        limit(28)
-      );
-      const fastSnap = await getDocs(fastQuery);
-      const initialBooks = fastSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      if (initialBooks.length > 0) {
-        setBooks(initialBooks);
-        setLoading(false);
-        try {
-          const lightCache = initialBooks.slice(0, 20).map(({ content: _c, ...meta }: any) => meta);
-          localStorage.setItem("openshelf_shelf_preview", JSON.stringify(lightCache));
-        } catch {}
-      }
-
-      const [fullBooksSnap, reviewsSnap, authorsSnap] = await Promise.all([
-        getDocs(query(collection(db, "books"), orderBy("createdAt", "desc"))),
+      const [reviewsSnap, authorsSnap] = await Promise.all([
         getDocs(query(collection(db, "reviews"), orderBy("createdAt", "desc"))),
         getDocs(collection(db, "authors")),
       ]);
 
-      const fullBookList = fullBooksSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setBooks(fullBookList);
-
-      const reviewList = reviewsSnap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<Review, "id">),
-      }));
-      setAllReviews(reviewList);
+      setAllReviews(
+        reviewsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Review, "id">),
+        }))
+      );
 
       const fetchedAuthors = authorsSnap.docs
         .map((d) => ({
@@ -444,6 +426,38 @@ export default function Home() {
       try {
         localStorage.setItem("openshelf_authors_v1", JSON.stringify(fetchedAuthors));
       } catch {}
+
+      const collected: any[] = [];
+      let lastDoc: any = null;
+      const BATCH_SIZE = 50;
+
+      while (true) {
+        const batchQuery = lastDoc
+          ? query(collection(db, "books"), startAfter(lastDoc), limit(BATCH_SIZE))
+          : query(collection(db, "books"), limit(BATCH_SIZE));
+
+        const snap = await getDocs(batchQuery);
+        if (snap.empty) break;
+
+        for (const d of snap.docs) {
+          collected.push({ id: d.id, ...d.data() });
+        }
+
+        setBooks([...collected]);
+        setLoading(false);
+
+        if (collected.length <= BATCH_SIZE) {
+          try {
+            const lightCache = collected
+              .slice(0, 24)
+              .map(({ content: _c, ...meta }: any) => meta);
+            localStorage.setItem("openshelf_shelf_preview", JSON.stringify(lightCache));
+          } catch {}
+        }
+
+        if (snap.docs.length < BATCH_SIZE) break;
+        lastDoc = snap.docs[snap.docs.length - 1];
+      }
     } catch (e) {
       console.error("Error loading data:", e);
     }
@@ -668,15 +682,6 @@ export default function Home() {
     }
     return stats;
   }, [allReviews]);
-
-  const counts = useMemo(() => {
-    return {
-      all: books.length,
-      user_works: books.filter((b) => b.category === "Indie Writer").length,
-      bookmarks: books.filter((b) => bookmarkedIds.includes(b.id)).length,
-      authors: authorsList.length,
-    };
-  }, [books, bookmarkedIds, authorsList]);
 
   const filteredAuthors = useMemo(() => {
     return authorsList.filter((a) => {
@@ -1038,7 +1043,7 @@ export default function Home() {
     );
   }
 
-  // --- AUTHOR PROFILE VIEW ---
+  // --- AUTHOR PROFILE VIEW (Only place showing book count) ---
   if (selectedAuthor) {
     const authorBooks = books.filter(
       (b) =>
@@ -1086,7 +1091,7 @@ export default function Home() {
                 {selectedAuthor.name}
               </h1>
               <p className={`text-sm mt-1 ${darkMode ? "text-stone-400" : "text-stone-600"}`}>
-                {authorBooks.length} {authorBooks.length === 1 ? "work" : "works"} in OpenShelf
+                {authorBooks.length} {authorBooks.length === 1 ? "book" : "books"} in OpenShelf
               </p>
               {displayBio && (
                 <p
@@ -1167,7 +1172,7 @@ export default function Home() {
                   darkMode ? "text-stone-300/80" : "text-stone-600"
                 }`}
               >
-                {books.length} stories ready to read
+                Distraction-free reading for classics & indie stories
               </p>
             </div>
 
@@ -1285,7 +1290,7 @@ export default function Home() {
           </div>
         </div>
 
-        {/* MY SHELVES (Hue "My Scenes" Style Square Tiles) */}
+        {/* MY SHELVES (Hue "My Scenes" Style Square Tiles — Clean Icons, No Counters) */}
         <div className="mb-6">
           <p
             className={`text-[11px] font-semibold uppercase tracking-[0.16em] mb-3 px-1 ${
@@ -1299,25 +1304,25 @@ export default function Home() {
               {
                 id: "all",
                 label: "All Books",
-                count: counts.all,
+                icon: "📚",
                 orb: "from-amber-300 via-orange-300 to-rose-400",
               },
               {
                 id: "authors",
                 label: "Authors",
-                count: counts.authors,
+                icon: "👤",
                 orb: "from-sky-300 via-blue-400 to-indigo-500",
               },
               {
                 id: "user_works",
                 label: "Indie Works",
-                count: counts.user_works,
+                icon: "✍️",
                 orb: "from-violet-300 via-indigo-400 to-slate-600",
               },
               {
                 id: "bookmarks",
                 label: "Saved",
-                count: counts.bookmarks,
+                icon: "★",
                 orb: "from-emerald-300 via-teal-400 to-cyan-600",
               },
             ].map((scene) => {
@@ -1340,9 +1345,9 @@ export default function Home() {
                   }`}
                 >
                   <div
-                    className={`w-11 h-11 rounded-full bg-gradient-to-br ${scene.orb} mb-2.5 shadow-inner flex items-center justify-center text-xs font-bold text-stone-950`}
+                    className={`w-11 h-11 rounded-full bg-gradient-to-br ${scene.orb} mb-2.5 shadow-inner flex items-center justify-center text-base text-stone-950`}
                   >
-                    {scene.count}
+                    {scene.icon}
                   </div>
                   <span className="text-xs font-semibold tracking-tight">
                     {scene.label}
@@ -1485,7 +1490,7 @@ export default function Home() {
           </form>
         )}
 
-        {/* AUTHORS DIRECTORY GRID */}
+        {/* AUTHORS DIRECTORY GRID (No work counters on directory cards) */}
         {activeScene === "authors" ? (
           filteredAuthors.length === 0 ? (
             <div
@@ -1516,21 +1521,9 @@ export default function Home() {
                     size="md"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-semibold text-sm line-clamp-1">
-                        {authProfile.name}
-                      </h3>
-                      <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 font-medium ${
-                          darkMode
-                            ? "bg-white/10 text-amber-300"
-                            : "bg-stone-100 text-stone-700"
-                        }`}
-                      >
-                        {authProfile.bookCount || 1}{" "}
-                        {(authProfile.bookCount || 1) === 1 ? "work" : "works"}
-                      </span>
-                    </div>
+                    <h3 className="font-semibold text-sm line-clamp-1">
+                      {authProfile.name}
+                    </h3>
                     <p
                       className={`text-xs mt-1.5 line-clamp-2 leading-relaxed ${
                         darkMode ? "text-stone-400" : "text-stone-600"
@@ -1544,7 +1537,7 @@ export default function Home() {
             </div>
           )
         ) : loading && books.length === 0 ? (
-          /* Instant Skeleton Cards while initial 28 books load */
+          /* Instant Skeleton Cards while initial batch loads */
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-5">
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
@@ -1673,7 +1666,7 @@ export default function Home() {
                       : "bg-white hover:bg-stone-100 text-stone-800 shadow-xs"
                   }`}
                 >
-                  Show More ({filteredBooks.length - visibleLimit} remaining)
+                  Show More
                 </button>
               </div>
             )}
