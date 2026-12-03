@@ -10,17 +10,16 @@ import {
   getDocs,
   query,
   orderBy,
+  limit,
   serverTimestamp,
 } from "firebase/firestore";
 import { signInWithPopup, signOut, onAuthStateChanged, User } from "firebase/auth";
 
-const MAIN_TABS = [
-  { code: "all", label: "All Books" },
-  { code: "user_works", label: "✍️ User Works" },
+const LANGUAGE_OPTIONS = [
+  { code: "all", label: "All Languages" },
   { code: "en", label: "English" },
   { code: "ml", label: "മലയാളം" },
   { code: "hi", label: "हिन्दी" },
-  { code: "bookmarks", label: "🔖 Bookmarks" },
 ];
 
 interface Review {
@@ -31,48 +30,38 @@ interface Review {
   comment: string;
   createdAt?: any;
 }
+
 function OpenShelfLogo({ darkMode }: { darkMode: boolean }) {
   return (
-    <div className="inline-flex items-center gap-3 mb-2">
-      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-500 to-indigo-600 p-[2px] shadow-md">
+    <div className="inline-flex items-center gap-3">
+      <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400/90 via-stone-400/70 to-emerald-500/80 p-[1.5px] shadow-sm">
         <div
           className={`w-full h-full rounded-[14px] flex items-center justify-center ${
-            darkMode ? "bg-[#131620]" : "bg-[#FAF7F2]"
+            darkMode ? "bg-[#1E1E22]" : "bg-[#FAF9F6]"
           }`}
         >
           <svg
             viewBox="0 0 32 32"
             fill="none"
-            className="w-6 h-6"
+            className="w-5 h-5"
             aria-hidden="true"
           >
-            {/* Open Book Pages */}
             <path
               d="M4 8.5C4 7.67 4.67 7 5.5 7H13C14.66 7 16 8.34 16 10V24.5C16 23.4 15.1 22.5 14 22.5H5.5C4.67 22.5 4 21.83 4 21V8.5Z"
-              fill={darkMode ? "#FBBF24" : "#D97706"}
-              fillOpacity="0.9"
+              fill={darkMode ? "#E7C675" : "#B47B2B"}
+              fillOpacity="0.92"
             />
             <path
               d="M28 8.5C28 7.67 27.33 7 26.5 7H19C17.34 7 16 8.34 16 10V24.5C16 23.4 16.9 22.5 18 22.5H26.5C27.33 22.5 28 21.83 28 21V8.5Z"
-              fill={darkMode ? "#818CF8" : "#4F46E5"}
-              fillOpacity="0.9"
+              fill={darkMode ? "#9BB0A5" : "#4E6E5D"}
+              fillOpacity="0.92"
             />
-            {/* Center Bookmark Ribbon */}
-            <path
-              d="M15 6H17V15L16 13.8L15 15V6Z"
-              fill="#F43F5E"
-            />
+            <path d="M15 6H17V15L16 13.8L15 15V6Z" fill="#D97757" />
           </svg>
         </div>
       </div>
-      <span
-        className={`text-xs font-semibold uppercase tracking-[0.2em] px-2.5 py-1 rounded-full border ${
-          darkMode
-            ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
-            : "bg-amber-500/10 border-amber-600/20 text-amber-800"
-        }`}
-      >
-        EN • മലയാളം • हिन्दी
+      <span className="font-serif text-2xl font-semibold tracking-tight">
+        OpenShelf
       </span>
     </div>
   );
@@ -98,7 +87,6 @@ function AuthorAvatar({
     }
 
     let cancelled = false;
-    // Strip parentheses e.g. "കുമാരനാശാൻ (Kumaran Asan)" -> "Kumaran Asan" for Wikipedia lookup
     const parenMatch = authorName.match(/\(([^)]+)\)/);
     const lookupName = (parenMatch ? parenMatch[1] : authorName).trim();
 
@@ -142,14 +130,14 @@ function AuthorAvatar({
         src={resolvedPhoto}
         alt={authorName}
         onError={() => setFailed(true)}
-        className={`${dims} rounded-full object-cover border border-white/20 shrink-0`}
+        className={`${dims} rounded-full object-cover border border-white/15 shrink-0`}
       />
     );
   }
 
   return (
     <div
-      className={`${dims} rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0`}
+      className={`${dims} rounded-full bg-stone-600 text-stone-100 font-semibold flex items-center justify-center shrink-0`}
     >
       {initials}
     </div>
@@ -178,19 +166,18 @@ function BookCoverCard({
   const coverSrc = book.coverUrl || openLibraryUrl;
 
   const fallbackTheme = isUserWork
-    ? "bg-gradient-to-br from-violet-900 via-indigo-900 to-slate-900"
+    ? "bg-gradient-to-br from-[#3D354B] via-[#2A2634] to-[#1D1C22]"
     : bookLang === "ML"
-    ? "bg-gradient-to-br from-teal-900 via-emerald-900 to-slate-900"
+    ? "bg-gradient-to-br from-[#2B3E38] via-[#202E2A] to-[#191E1D]"
     : bookLang === "HI"
-    ? "bg-gradient-to-br from-amber-900 via-orange-900 to-stone-900"
-    : "bg-gradient-to-br from-slate-800 via-emerald-950 to-zinc-900";
+    ? "bg-gradient-to-br from-[#4A3B2C] via-[#332920] to-[#1E1B18]"
+    : "bg-gradient-to-br from-[#36393F] via-[#26282C] to-[#1B1C1F]";
 
   return (
     <div
-      className={`relative w-full h-56 rounded-xl mb-3.5 overflow-hidden flex flex-col justify-between shadow-sm ${fallbackTheme} text-white`}
+      className={`relative w-full h-52 rounded-2xl mb-3 overflow-hidden flex flex-col justify-between ${fallbackTheme} text-stone-100`}
     >
-      {/* Subtle Book Spine Crease on Left */}
-      <div className="absolute inset-y-0 left-0 w-2.5 bg-gradient-to-r from-black/40 via-white/10 to-transparent z-20 pointer-events-none" />
+      <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/30 via-white/10 to-transparent z-20 pointer-events-none" />
 
       {!imgFailed && coverSrc && (
         <img
@@ -205,23 +192,23 @@ function BookCoverCard({
         />
       )}
 
-      {/* Top Tag & Bookmark Bar */}
-      <div className="relative z-10 flex items-center justify-between pl-4 pr-2.5 py-2 bg-black/50 text-[10px] uppercase tracking-widest">
-        <span className="truncate font-semibold text-amber-200/95">
-          {isUserWork ? "Indie Work" : book.category || "Classic"}
+      {/* Frosted iOS Top Pill Overlay */}
+      <div className="relative z-10 flex items-center justify-between px-3 py-2.5 bg-gradient-to-b from-black/55 to-transparent text-[10px] tracking-wider uppercase">
+        <span className="truncate font-medium px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-stone-200">
+          {isUserWork ? "Indie" : book.category || "Classic"}
         </span>
         <div className="flex items-center gap-1.5 ml-1">
-          <span className="px-1.5 py-0.5 rounded bg-white/15 font-semibold">
+          <span className="px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md font-medium text-stone-200">
             {bookLang}
           </span>
           <button
             type="button"
-            title={isBookmarked ? "Remove bookmark" : "Bookmark book"}
+            title={isBookmarked ? "Remove bookmark" : "Save book"}
             onClick={(e) => onToggleBookmark(book.id, e)}
-            className={`px-1.5 py-0.5 rounded text-xs cursor-pointer ${
+            className={`w-6 h-6 rounded-full flex items-center justify-center text-xs backdrop-blur-md transition cursor-pointer ${
               isBookmarked
-                ? "bg-amber-400 text-gray-950 font-bold"
-                : "bg-white/15 text-white hover:bg-white/30"
+                ? "bg-amber-300 text-stone-950 font-bold"
+                : "bg-black/35 text-white hover:bg-black/55"
             }`}
           >
             {isBookmarked ? "★" : "☆"}
@@ -229,16 +216,16 @@ function BookCoverCard({
         </div>
       </div>
 
-      {/* Ornamental Typographic Cover when no external image exists */}
+      {/* Calm Typographic Cover Fallback */}
       {imgFailed && (
-        <div className="relative z-10 pl-5 pr-4 py-4 flex-1 flex flex-col justify-between border-t border-white/10">
+        <div className="relative z-10 px-4 pb-4 pt-2 flex-1 flex flex-col justify-between">
           <div>
-            <div className="w-6 h-0.5 bg-amber-400/70 mb-2.5 rounded-full" />
-            <h3 className="font-serif text-lg font-bold leading-snug line-clamp-3 tracking-tight">
+            <div className="w-5 h-0.5 bg-amber-300/60 mb-2 rounded-full" />
+            <h3 className="font-serif text-base font-semibold leading-snug line-clamp-3 tracking-tight text-stone-100">
               {book.title}
             </h3>
           </div>
-          <p className="text-xs text-amber-100/80 italic line-clamp-1 border-t border-white/10 pt-2">
+          <p className="text-[11px] text-stone-300/80 line-clamp-1 pt-2 border-t border-white/10">
             {book.author}
           </p>
         </div>
@@ -246,6 +233,7 @@ function BookCoverCard({
     </div>
   );
 }
+
 const FAMOUS_KEYWORDS = [
   "pride and prejudice", "frankenstein", "dracula", "sherlock holmes",
   "moby-dick", "moby dick", "dorian gray", "alice's adventures in wonderland",
@@ -258,17 +246,18 @@ const FAMOUS_KEYWORDS = [
   "romeo and juliet", "hamlet", "macbeth", "metamorphosis",
   "art of war", "meditations", "republic", "divine comedy",
   "don quixote", "les misérables", "les miserables", "scarlet letter",
-  // Malayalam
   "വീണപൂവ്", "നളിനി", "ലീല", "കരുണ", "ചണ്ഡാലഭിക്ഷുകി", "ദുരവസ്ഥ",
   "രമണൻ", "ഇന്ദുലേഖ", "മാർത്താണ്ഡവർമ്മ", "ഐതിഹ്യമാല", "അദ്ധ്യാത്മരാമായണം",
   "മഹാഭാരതം", "കുമാരനാശാൻ", "വള്ളത്തോൾ", "ചങ്ങമ്പുഴ", "എഴുത്തച്ഛൻ",
-  // Hindi
   "गोदान", "गबन", "निर्मला", "सेवासदन", "कफ़न", "पूस की रात", "ईदगाह",
   "कामायनी", "मधुशाला", "रश्मिरथी", "चन्द्रकान्ता", "गीतांजलि",
   "प्रेमचंद", "जयशंकर प्रसाद", "रवीन्द्रनाथ", "महादेवी वर्मा", "कबीर", "तुलसीदास",
 ];
 
-function getPopularityScore(book: any, ratingStat?: { sum: number; count: number; avg: string }): number {
+function getPopularityScore(
+  book: any,
+  ratingStat?: { sum: number; count: number; avg: string }
+): number {
   const titleLower = (book.title || "").toLowerCase();
   const authorLower = (book.author || "").toLowerCase();
   let score = 0;
@@ -290,14 +279,17 @@ function getPopularityScore(book: any, ratingStat?: { sum: number; count: number
 
   return score;
 }
+
 export default function Home() {
   const [search, setSearch] = useState("");
-  const [activeTab, setActiveTab] = useState("all");
+  const [activeScene, setActiveScene] = useState<"all" | "user_works" | "bookmarks">("all");
+  const [selectedLang, setSelectedLang] = useState("all");
   const [activeCategory, setActiveCategory] = useState("All");
   const [sortBy, setSortBy] = useState<"featured" | "rating" | "newest">("featured");
   const [books, setBooks] = useState<any[]>([]);
   const [allReviews, setAllReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
+  const [visibleLimit, setVisibleLimit] = useState(24);
   const [showPublishForm, setShowPublishForm] = useState(false);
   const [readingBook, setReadingBook] = useState<any | null>(null);
   const [fontSize, setFontSize] = useState(18);
@@ -309,13 +301,11 @@ export default function Home() {
   } | null>(null);
 
   const [page, setPage] = useState(0);
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(true);
 
-  // Bookmarks & saved page progress
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
   const [savedPages, setSavedPages] = useState<Record<string, number>>({});
 
-  // Publish form state (User Works / Indie Writer only)
   const [publishing, setPublishing] = useState(false);
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
@@ -323,13 +313,11 @@ export default function Home() {
   const [coverUrl, setCoverUrl] = useState("");
   const [content, setContent] = useState("");
 
-  // Review form state
   const [reviewerName, setReviewerName] = useState("");
   const [rating, setRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
 
-  // Load bookmarks, reading progress, and theme preference
   useEffect(() => {
     try {
       const rawBookmarks = localStorage.getItem("openshelf_bookmarks");
@@ -339,7 +327,16 @@ export default function Home() {
       if (rawPages) setSavedPages(JSON.parse(rawPages));
 
       const savedTheme = localStorage.getItem("openshelf_dark");
-      if (savedTheme === "true") setDarkMode(true);
+      if (savedTheme !== null) setDarkMode(savedTheme === "true");
+
+      const cachedShelf = localStorage.getItem("openshelf_shelf_preview");
+      if (cachedShelf) {
+        const parsed = JSON.parse(cachedShelf);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setBooks(parsed);
+          setLoading(false);
+        }
+      }
     } catch (e) {
       console.error("Failed to load preferences:", e);
     }
@@ -379,18 +376,34 @@ export default function Home() {
   };
 
   const fetchBooksAndReviews = async () => {
-    setLoading(true);
     try {
-      const booksQuery = query(collection(db, "books"), orderBy("createdAt", "desc"));
-      const booksSnap = await getDocs(booksQuery);
-      const bookList = booksSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-      setBooks(bookList);
+      const fastQuery = query(
+        collection(db, "books"),
+        orderBy("createdAt", "desc"),
+        limit(28)
+      );
+      const fastSnap = await getDocs(fastQuery);
+      const initialBooks = fastSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (initialBooks.length > 0) {
+        setBooks(initialBooks);
+        setLoading(false);
+        try {
+          const lightCache = initialBooks.slice(0, 20).map(({ content: _c, ...meta }: any) => meta);
+          localStorage.setItem("openshelf_shelf_preview", JSON.stringify(lightCache));
+        } catch {}
+      }
 
-      const reviewsQuery = query(collection(db, "reviews"), orderBy("createdAt", "desc"));
-      const reviewsSnap = await getDocs(reviewsQuery);
-      const reviewList = reviewsSnap.docs.map((doc) => ({
-        id: doc.id,
-        ...(doc.data() as Omit<Review, "id">),
+      const [fullBooksSnap, reviewsSnap] = await Promise.all([
+        getDocs(query(collection(db, "books"), orderBy("createdAt", "desc"))),
+        getDocs(query(collection(db, "reviews"), orderBy("createdAt", "desc"))),
+      ]);
+
+      const fullBookList = fullBooksSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setBooks(fullBookList);
+
+      const reviewList = reviewsSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<Review, "id">),
       }));
       setAllReviews(reviewList);
     } catch (e) {
@@ -402,7 +415,7 @@ export default function Home() {
   useEffect(() => {
     fetchBooksAndReviews();
   }, []);
-  // Track Google Sign-In state & sync author profile doc in Firestore
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
@@ -453,7 +466,6 @@ export default function Home() {
     window.scrollTo({ top: 0 });
   };
 
-
   useEffect(() => {
     const handlePopState = () => {
       const params = new URLSearchParams(window.location.search);
@@ -479,7 +491,7 @@ export default function Home() {
     const params = new URLSearchParams(window.location.search);
     const bookId = params.get("book");
     if (bookId && !readingBook) {
-      const found = books.find((b) => b.id === bookId);
+      const found = books.find((b) => b.id === bookId && b.content);
       if (found) {
         setReadingBook(found);
         setPage(savedPages[found.id] || 0);
@@ -488,13 +500,14 @@ export default function Home() {
   }, [books]);
 
   const handleOpenBook = (book: any) => {
+    if (!book.content) return;
     setReadingBook(book);
     setPage(savedPages[book.id] || 0);
     window.history.pushState({ bookId: book.id }, "", `?book=${book.id}`);
     window.scrollTo({ top: 0 });
   };
 
-   const handleCloseBook = () => {
+  const handleCloseBook = () => {
     setReadingBook(null);
     setSelectedAuthor(null);
     setPage(0);
@@ -502,8 +515,7 @@ export default function Home() {
     window.scrollTo({ top: 0 });
   };
 
-
- const handlePublish = async (e: React.FormEvent) => {
+  const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
       alert("Please sign in with Google first to publish your work.");
@@ -528,7 +540,7 @@ export default function Home() {
       setCoverUrl("");
       setContent("");
       setShowPublishForm(false);
-      setActiveTab("user_works");
+      setActiveScene("user_works");
       fetchBooksAndReviews();
     } catch (err: any) {
       alert("Error saving work: " + err.message);
@@ -547,7 +559,6 @@ export default function Home() {
       alert("Could not delete: " + err.message);
     }
   };
-
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -590,58 +601,48 @@ export default function Home() {
     return stats;
   }, [allReviews]);
 
-  const tabCounts = useMemo(() => {
-    const counts: Record<string, number> = {
+  const counts = useMemo(() => {
+    return {
       all: books.length,
       user_works: books.filter((b) => b.category === "Indie Writer").length,
-      en: 0,
-      ml: 0,
-      hi: 0,
       bookmarks: books.filter((b) => bookmarkedIds.includes(b.id)).length,
     };
-    for (const book of books) {
-      const code = book.language || "en";
-      counts[code] = (counts[code] || 0) + 1;
-    }
-    return counts;
   }, [books, bookmarkedIds]);
 
   const availableCategories = useMemo(() => {
     const set = new Set<string>(["All"]);
     for (const book of books) {
       const code = book.language || "en";
-      const matchesTab =
-        activeTab === "all"
+      const matchesScene =
+        activeScene === "all"
           ? true
-          : activeTab === "user_works"
+          : activeScene === "user_works"
           ? book.category === "Indie Writer"
-          : activeTab === "bookmarks"
-          ? bookmarkedIds.includes(book.id)
-          : code === activeTab;
-      if (matchesTab) {
+          : bookmarkedIds.includes(book.id);
+      const matchesLang = selectedLang === "all" || code === selectedLang;
+      if (matchesScene && matchesLang) {
         set.add(book.category || "Indie Writer");
       }
     }
     return Array.from(set);
-  }, [books, activeTab, bookmarkedIds]);
+  }, [books, activeScene, selectedLang, bookmarkedIds]);
 
-const filteredBooks = useMemo(() => {
+  const filteredBooks = useMemo(() => {
     const matched = books.filter((book) => {
       const bookLang = book.language || "en";
-      const matchesTab =
-        activeTab === "all"
+      const matchesScene =
+        activeScene === "all"
           ? true
-          : activeTab === "user_works"
+          : activeScene === "user_works"
           ? book.category === "Indie Writer"
-          : activeTab === "bookmarks"
-          ? bookmarkedIds.includes(book.id)
-          : bookLang === activeTab;
+          : bookmarkedIds.includes(book.id);
+      const matchesLang = selectedLang === "all" || bookLang === selectedLang;
       const matchesCategory =
         activeCategory === "All" || (book.category || "Indie Writer") === activeCategory;
       const matchesSearch =
         book.title?.toLowerCase().includes(search.toLowerCase()) ||
         book.author?.toLowerCase().includes(search.toLowerCase());
-      return matchesTab && matchesCategory && matchesSearch;
+      return matchesScene && matchesLang && matchesCategory && matchesSearch;
     });
 
     if (sortBy === "newest") return matched;
@@ -656,7 +657,8 @@ const filteredBooks = useMemo(() => {
       }
       return getPopularityScore(b, statB) - getPopularityScore(a, statA);
     });
-  }, [books, activeTab, activeCategory, search, bookmarkedIds, sortBy, ratingStatsByBook]);
+  }, [books, activeScene, selectedLang, activeCategory, search, bookmarkedIds, sortBy, ratingStatsByBook]);
+
   // --- READER VIEW + REVIEWS ---
   if (readingBook) {
     const isBookmarked = bookmarkedIds.includes(readingBook.id);
@@ -681,63 +683,63 @@ const filteredBooks = useMemo(() => {
 
     return (
       <div
-        className={`min-h-screen ${
-          darkMode ? "bg-zinc-950 text-zinc-100" : "bg-amber-50 text-gray-900"
+        className={`min-h-screen transition-colors ${
+          darkMode ? "bg-[#161618] text-stone-100" : "bg-[#F5F3EE] text-stone-900"
         }`}
       >
-        <main className="p-6 md:p-12 max-w-3xl mx-auto">
-          {/* Top Bar */}
+        <main className="px-5 py-6 md:p-12 max-w-2xl mx-auto">
+          {/* Frosted iOS Top Bar */}
           <div
-            className={`flex flex-wrap items-center justify-between gap-2 mb-6 py-3 border-b ${
-              darkMode ? "border-zinc-800" : "border-amber-200"
+            className={`sticky top-3 z-30 flex flex-wrap items-center justify-between gap-2 mb-8 px-4 py-2.5 rounded-2xl backdrop-blur-xl border ${
+              darkMode
+                ? "bg-[#222225]/85 border-white/10"
+                : "bg-white/80 border-stone-200/80 shadow-xs"
             }`}
           >
             <button
               onClick={handleCloseBook}
-              className={`text-sm font-medium hover:underline cursor-pointer ${
-                darkMode ? "text-indigo-400" : "text-indigo-600"
-              }`}
+              className="text-sm font-medium text-amber-500 hover:opacity-80 cursor-pointer"
             >
-              ← Back to Library
+              ‹ Library
             </button>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 onClick={toggleDarkMode}
-                className={`px-2.5 py-1 rounded text-xs border cursor-pointer ${
+                className={`px-2.5 py-1 rounded-full text-xs cursor-pointer ${
                   darkMode
-                    ? "bg-zinc-900 border-zinc-700 text-zinc-200"
-                    : "bg-white border-gray-300 text-gray-700"
+                    ? "bg-white/10 text-stone-200"
+                    : "bg-stone-100 text-stone-700"
                 }`}
               >
-                {darkMode ? "☀️ Light" : "🌙 Dark"}
+                {darkMode ? "☀️" : "🌙"}
               </button>
               <button
                 onClick={() => toggleBookmark(readingBook.id)}
-                className={`px-3 py-1 rounded-md text-xs font-medium border cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer ${
                   isBookmarked
-                    ? "bg-amber-500 text-white border-amber-600"
+                    ? "bg-amber-300 text-stone-950 font-semibold"
                     : darkMode
-                    ? "bg-zinc-900 text-zinc-200 border-zinc-700 hover:bg-zinc-800"
-                    : "bg-white text-gray-700 border-gray-300 hover:bg-amber-100"
+                    ? "bg-white/10 text-stone-200"
+                    : "bg-stone-100 text-stone-700"
                 }`}
               >
-                {isBookmarked ? "★ Bookmarked" : "☆ Bookmark"}
+                {isBookmarked ? "★ Saved" : "☆ Save"}
               </button>
-              <span className={`text-xs mx-1 ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>
-                Page {safePage + 1} of {totalPages}
+              <span className={`text-xs mx-1.5 ${darkMode ? "text-stone-400" : "text-stone-500"}`}>
+                {safePage + 1}/{totalPages}
               </span>
               <button
                 onClick={() => setFontSize((s) => Math.max(14, s - 2))}
-                className={`px-2.5 py-1 border rounded text-xs cursor-pointer ${
-                  darkMode ? "bg-zinc-900 border-zinc-700" : "bg-white border-gray-300"
+                className={`w-7 h-7 rounded-full text-xs cursor-pointer ${
+                  darkMode ? "bg-white/10" : "bg-stone-100"
                 }`}
               >
                 A-
               </button>
               <button
                 onClick={() => setFontSize((s) => Math.min(28, s + 2))}
-                className={`px-2.5 py-1 border rounded text-xs cursor-pointer ${
-                  darkMode ? "bg-zinc-900 border-zinc-700" : "bg-white border-gray-300"
+                className={`w-7 h-7 rounded-full text-xs cursor-pointer ${
+                  darkMode ? "bg-white/10" : "bg-stone-100"
                 }`}
               >
                 A+
@@ -748,38 +750,27 @@ const filteredBooks = useMemo(() => {
           {safePage === 0 && (
             <div className="mb-8">
               <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`text-xs uppercase tracking-wider font-semibold ${
-                    darkMode ? "text-indigo-400" : "text-indigo-600"
-                  }`}
-                >
+                <span className="text-[11px] uppercase tracking-widest font-semibold text-amber-500">
                   {readingBook.category === "Indie Writer"
-                    ? "User Work"
+                    ? "Indie Work"
                     : readingBook.category || "Classic"}
                 </span>
                 <span
-                  className={`text-[11px] uppercase px-2 py-0.5 rounded font-medium ${
+                  className={`text-[11px] uppercase px-2.5 py-0.5 rounded-full font-medium ${
                     darkMode
-                      ? "bg-zinc-800 text-zinc-300"
-                      : "bg-amber-200/70 text-amber-900"
+                      ? "bg-white/10 text-stone-300"
+                      : "bg-stone-200/70 text-stone-700"
                   }`}
                 >
                   {readingBook.language || "en"}
                 </span>
                 {bookStat && (
-                  <span
-                    className={`text-xs font-semibold px-2 py-0.5 rounded ${
-                      darkMode
-                        ? "bg-amber-950/60 text-amber-400"
-                        : "bg-amber-100 text-amber-700"
-                    }`}
-                  >
-                    ★ {bookStat.avg} ({bookStat.count}{" "}
-                    {bookStat.count === 1 ? "review" : "reviews"})
+                  <span className="text-xs font-medium text-amber-400">
+                    ★ {bookStat.avg} ({bookStat.count})
                   </span>
                 )}
               </div>
-              <h1 className="text-3xl font-serif font-bold mt-1 mb-1">
+              <h1 className="text-3xl font-serif font-bold mt-2 mb-2 leading-tight">
                 {readingBook.title}
               </h1>
               <button
@@ -791,8 +782,8 @@ const filteredBooks = useMemo(() => {
                     readingBook.authorPhoto
                   )
                 }
-                className={`mt-1 inline-flex items-center gap-2 text-sm hover:underline cursor-pointer ${
-                  darkMode ? "text-indigo-400" : "text-indigo-600"
+                className={`mt-1 inline-flex items-center gap-2 text-sm hover:opacity-80 cursor-pointer ${
+                  darkMode ? "text-stone-300" : "text-stone-600"
                 }`}
               >
                 <AuthorAvatar
@@ -800,17 +791,15 @@ const filteredBooks = useMemo(() => {
                   photoUrl={readingBook.authorPhoto}
                   size="sm"
                 />
-                <span>By {readingBook.author} →</span>
+                <span>{readingBook.author} ›</span>
               </button>
-
             </div>
           )}
 
-          {/* Fast single-page text slice */}
           <div
             style={{ fontSize: `${fontSize}px` }}
             className={`whitespace-pre-wrap font-serif leading-relaxed min-h-[60vh] ${
-              darkMode ? "text-zinc-200" : "text-gray-900"
+              darkMode ? "text-stone-200" : "text-stone-800"
             }`}
           >
             {pageText}
@@ -819,7 +808,7 @@ const filteredBooks = useMemo(() => {
           {/* Page Turn Controls */}
           <div
             className={`flex items-center justify-between mt-10 pt-6 border-t ${
-              darkMode ? "border-zinc-800" : "border-amber-200"
+              darkMode ? "border-white/10" : "border-stone-200"
             }`}
           >
             <button
@@ -828,16 +817,16 @@ const filteredBooks = useMemo(() => {
                 updateSavedPage(readingBook.id, Math.max(0, safePage - 1));
                 window.scrollTo({ top: 0 });
               }}
-              className={`px-4 py-2 rounded-lg border text-sm font-medium disabled:opacity-40 cursor-pointer ${
+              className={`px-5 py-2.5 rounded-full text-sm font-medium disabled:opacity-35 cursor-pointer ${
                 darkMode
-                  ? "bg-zinc-900 border-zinc-700 text-zinc-200"
-                  : "bg-white border-gray-300 text-gray-900"
+                  ? "bg-[#232327] text-stone-200"
+                  : "bg-white text-stone-800 shadow-xs"
               }`}
             >
-              ← Previous Page
+              ‹ Previous
             </button>
-            <span className={`text-xs ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>
-              Page {safePage + 1} / {totalPages}
+            <span className={`text-xs ${darkMode ? "text-stone-400" : "text-stone-500"}`}>
+              Page {safePage + 1} of {totalPages}
             </span>
             <button
               disabled={safePage >= totalPages - 1}
@@ -845,35 +834,33 @@ const filteredBooks = useMemo(() => {
                 updateSavedPage(readingBook.id, Math.min(totalPages - 1, safePage + 1));
                 window.scrollTo({ top: 0 });
               }}
-              className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium disabled:opacity-40 cursor-pointer"
+              className="px-5 py-2.5 rounded-full bg-amber-300 text-stone-950 text-sm font-semibold disabled:opacity-35 cursor-pointer"
             >
-              Next Page →
+              Next ›
             </button>
           </div>
 
-          {/* Reader Reviews & Ratings Section */}
+          {/* Reader Reviews */}
           <section
             className={`mt-12 pt-8 border-t ${
-              darkMode ? "border-zinc-800" : "border-amber-200"
+              darkMode ? "border-white/10" : "border-stone-200"
             }`}
           >
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold">
-                Reader Reviews ({bookReviews.length})
+              <h2 className="text-lg font-semibold">
+                Reader Notes ({bookReviews.length})
               </h2>
               {bookStat && (
-                <span className="text-sm font-semibold text-amber-500">
-                  Average: ★ {bookStat.avg} / 5
+                <span className="text-sm font-medium text-amber-400">
+                  ★ {bookStat.avg} / 5
                 </span>
               )}
             </div>
 
             <form
               onSubmit={handleSubmitReview}
-              className={`border rounded-xl p-4 mb-6 space-y-3 ${
-                darkMode
-                  ? "bg-zinc-900 border-zinc-800"
-                  : "bg-white border-amber-200"
+              className={`rounded-3xl p-5 mb-6 space-y-3 ${
+                darkMode ? "bg-[#222226]" : "bg-white shadow-xs"
               }`}
             >
               <div className="flex flex-col sm:flex-row gap-3">
@@ -882,20 +869,13 @@ const filteredBooks = useMemo(() => {
                   placeholder="Your name (optional)"
                   value={reviewerName}
                   onChange={(e) => setReviewerName(e.target.value)}
-                  className={`border rounded-lg px-3 py-2 text-sm flex-1 ${
+                  className={`rounded-2xl px-4 py-2.5 text-sm flex-1 focus:outline-none ${
                     darkMode
-                      ? "bg-zinc-950 border-zinc-700 text-zinc-100"
-                      : "bg-white border-gray-300 text-gray-900"
+                      ? "bg-[#161618] text-stone-100 placeholder-stone-500"
+                      : "bg-stone-100 text-stone-900 placeholder-stone-400"
                   }`}
                 />
-                <div className="flex items-center gap-1">
-                  <span
-                    className={`text-xs mr-1 ${
-                      darkMode ? "text-zinc-400" : "text-gray-600"
-                    }`}
-                  >
-                    Rating:
-                  </span>
+                <div className="flex items-center gap-1 px-2">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
                       key={star}
@@ -903,10 +883,10 @@ const filteredBooks = useMemo(() => {
                       onClick={() => setRating(star)}
                       className={`text-lg px-1 cursor-pointer ${
                         star <= rating
-                          ? "text-amber-500"
+                          ? "text-amber-400"
                           : darkMode
-                          ? "text-zinc-700"
-                          : "text-gray-300"
+                          ? "text-stone-700"
+                          : "text-stone-300"
                       }`}
                     >
                       ★
@@ -917,51 +897,48 @@ const filteredBooks = useMemo(() => {
 
               <textarea
                 rows={3}
-                placeholder="Share your thoughts on this work..."
+                placeholder="Share a reflection on this work..."
                 value={reviewComment}
                 onChange={(e) => setReviewComment(e.target.value)}
                 required
-                className={`w-full border rounded-lg p-3 text-sm ${
+                className={`w-full rounded-2xl p-3.5 text-sm focus:outline-none ${
                   darkMode
-                    ? "bg-zinc-950 border-zinc-700 text-zinc-100"
-                    : "bg-white border-gray-300 text-gray-900"
+                    ? "bg-[#161618] text-stone-100 placeholder-stone-500"
+                    : "bg-stone-100 text-stone-900 placeholder-stone-400"
                 }`}
               />
 
               <button
                 type="submit"
                 disabled={submittingReview}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg text-xs cursor-pointer disabled:opacity-50"
+                className="bg-amber-300 hover:bg-amber-200 text-stone-950 font-semibold px-5 py-2 rounded-full text-xs cursor-pointer disabled:opacity-50"
               >
-                {submittingReview ? "Posting..." : "Post Review"}
+                {submittingReview ? "Posting..." : "Post Note"}
               </button>
             </form>
 
             {bookReviews.length === 0 ? (
-              <p className={`text-sm ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>
-                No reviews yet. Be the first reader to leave a review!
+              <p className={`text-sm ${darkMode ? "text-stone-400" : "text-stone-500"}`}>
+                No notes yet. Leave the first reflection above.
               </p>
             ) : (
               <div className="space-y-3">
                 {bookReviews.map((rev) => (
                   <div
                     key={rev.id}
-                    className={`border rounded-lg p-4 ${
-                      darkMode
-                        ? "bg-zinc-900 border-zinc-800"
-                        : "bg-white border-amber-200/80"
+                    className={`rounded-2xl p-4 ${
+                      darkMode ? "bg-[#222226]" : "bg-white shadow-xs"
                     }`}
                   >
                     <div className="flex items-center justify-between mb-1">
                       <span className="font-semibold text-sm">{rev.reviewer}</span>
-                      <span className="text-xs text-amber-500 font-bold">
+                      <span className="text-xs text-amber-400">
                         {"★".repeat(rev.rating)}
-                        {"☆".repeat(5 - rev.rating)}
                       </span>
                     </div>
                     <p
                       className={`text-sm whitespace-pre-line ${
-                        darkMode ? "text-zinc-300" : "text-gray-700"
+                        darkMode ? "text-stone-300" : "text-stone-700"
                       }`}
                     >
                       {rev.comment}
@@ -975,7 +952,8 @@ const filteredBooks = useMemo(() => {
       </div>
     );
   }
-   // --- AUTHOR PROFILE VIEW ---
+
+  // --- AUTHOR PROFILE VIEW ---
   if (selectedAuthor) {
     const authorBooks = books.filter(
       (b) =>
@@ -989,22 +967,22 @@ const filteredBooks = useMemo(() => {
     return (
       <div
         className={`min-h-screen ${
-          darkMode ? "bg-zinc-950 text-zinc-100" : "bg-white text-gray-900"
+          darkMode ? "bg-[#161618] text-stone-100" : "bg-[#F4F3EF] text-stone-900"
         }`}
       >
-        <main className="p-8 max-w-6xl mx-auto">
+        <main className="p-6 md:p-10 max-w-5xl mx-auto">
           <button
             onClick={handleCloseBook}
-            className={`text-sm font-medium hover:underline mb-6 cursor-pointer ${
-              darkMode ? "text-indigo-400" : "text-indigo-600"
-            }`}
+            className="text-sm font-medium text-amber-500 hover:opacity-80 mb-6 cursor-pointer"
           >
-            ← Back to Library
+            ‹ Library
           </button>
 
           <div
-            className={`flex flex-col sm:flex-row items-start sm:items-center gap-5 p-6 rounded-2xl border mb-8 ${
-              darkMode ? "bg-zinc-900 border-zinc-800" : "bg-gray-50 border-gray-200"
+            className={`flex flex-col sm:flex-row items-start sm:items-center gap-5 p-6 rounded-3xl mb-8 ${
+              darkMode
+                ? "bg-gradient-to-br from-[#343127] via-[#242326] to-[#1E1E22]"
+                : "bg-gradient-to-br from-[#EAE3CE] via-[#F4F1E8] to-white shadow-xs"
             }`}
           >
             <AuthorAvatar
@@ -1013,25 +991,19 @@ const filteredBooks = useMemo(() => {
               size="lg"
             />
             <div>
-              <span
-                className={`text-xs font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
-                  isIndieAuthor
-                    ? "bg-violet-600/20 text-violet-400"
-                    : "bg-emerald-600/20 text-emerald-500"
-                }`}
-              >
-                {isIndieAuthor ? "Community Author" : "Classic Author"}
+              <span className="text-[11px] font-semibold uppercase tracking-widest text-amber-500">
+                {isIndieAuthor ? "Indie Writer" : "Classic Author"}
               </span>
-              <h1 className="text-2xl md:text-3xl font-bold mt-1">
+              <h1 className="text-2xl md:text-3xl font-serif font-bold mt-1">
                 {selectedAuthor.name}
               </h1>
-              <p className={`text-sm mt-1 ${darkMode ? "text-zinc-400" : "text-gray-600"}`}>
-                {authorBooks.length} {authorBooks.length === 1 ? "work" : "works"} available in OpenShelf
+              <p className={`text-sm mt-1 ${darkMode ? "text-stone-400" : "text-stone-600"}`}>
+                {authorBooks.length} {authorBooks.length === 1 ? "work" : "works"} in OpenShelf
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-5">
             {authorBooks.map((book) => {
               const isUserWork = book.category === "Indie Writer";
               const isBookmarked = bookmarkedIds.includes(book.id);
@@ -1042,10 +1014,10 @@ const filteredBooks = useMemo(() => {
                 <div
                   key={book.id}
                   onClick={() => handleOpenBook(book)}
-                  className={`border rounded-xl p-4 cursor-pointer flex flex-col justify-between ${
+                  className={`rounded-3xl p-3 cursor-pointer flex flex-col justify-between transition ${
                     darkMode
-                      ? "bg-zinc-900 border-zinc-800 hover:border-zinc-600"
-                      : "bg-white border-gray-200 hover:border-gray-400"
+                      ? "bg-[#222226] hover:bg-[#29292E]"
+                      : "bg-white hover:shadow-md shadow-xs"
                   }`}
                 >
                   <div>
@@ -1056,10 +1028,10 @@ const filteredBooks = useMemo(() => {
                       bookLang={bookLang}
                       onToggleBookmark={toggleBookmark}
                     />
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center justify-between gap-1 px-1">
                       <h2 className="font-semibold text-sm line-clamp-1">{book.title}</h2>
                       {stat && (
-                        <span className="text-[11px] font-semibold text-amber-500 shrink-0">
+                        <span className="text-[11px] font-medium text-amber-400 shrink-0">
                           ★ {stat.avg}
                         </span>
                       )}
@@ -1074,236 +1046,282 @@ const filteredBooks = useMemo(() => {
     );
   }
 
- // --- LIBRARY CATALOG VIEW ---
+  // --- LIBRARY CATALOG VIEW (Matte Ambient iOS Aesthetic) ---
   return (
     <div
-      className={`min-h-screen transition-colors duration-200 ${
-        darkMode
-          ? "bg-[#0B0D12] text-zinc-100"
-          : "bg-[#FAF7F2] text-stone-900"
+      className={`min-h-screen pb-24 md:pb-12 transition-colors duration-200 ${
+        darkMode ? "bg-[#161618] text-stone-100" : "bg-[#F4F3EF] text-stone-900"
       }`}
     >
-      {/* Subtle Top Accent Ribbon */}
-      <div className="h-1.5 w-full bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600" />
-
-      <main className="px-5 py-8 md:p-10 max-w-6xl mx-auto">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between mb-8 gap-6">
-          <div>
-            <OpenShelfLogo darkMode={darkMode} />
-            <h1 className="font-serif text-4xl md:text-5xl font-bold tracking-tight mt-1">
-              OpenShelf{" "}
-              <span className="bg-gradient-to-r from-amber-600 to-indigo-600 bg-clip-text text-transparent">
-                Library
-              </span>
-            </h1>
-            <p
-              className={`mt-1.5 text-sm md:text-base ${
-                darkMode ? "text-zinc-400" : "text-stone-600"
-              }`}
-            >
-              Read and share free stories.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <input
-              type="text"
-              placeholder="Search title or author..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className={`border rounded-xl px-4 py-2.5 text-sm shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-500/40 ${
-                darkMode
-                  ? "bg-[#131620] border-zinc-800 text-zinc-100 placeholder-zinc-500"
-                  : "bg-white border-stone-300 text-stone-900 placeholder-stone-400"
-              }`}
-            />
-            <button
-              onClick={toggleDarkMode}
-              title="Toggle Dark Mode"
-              className={`px-3.5 py-2.5 rounded-xl text-sm font-medium border cursor-pointer shadow-xs ${
-                darkMode
-                  ? "bg-[#131620] border-zinc-800 text-amber-300 hover:bg-zinc-800"
-                  : "bg-white border-stone-300 text-stone-800 hover:bg-stone-100"
-              }`}
-            >
-              {darkMode ? "☀️ Light" : "🌙 Dark"}
-            </button>
-
-            {user ? (
-              <>
-                <button
-                  onClick={() => setShowPublishForm(!showPublishForm)}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2.5 rounded-xl text-sm cursor-pointer"
-                >
-                  {showPublishForm ? "Close Editor" : "+ Publish Your Work"}
-                </button>
-                <button
-                  onClick={() =>
-                    handleOpenAuthor(
-                      user.displayName || "My Works",
-                      user.uid,
-                      user.photoURL
-                    )
-                  }
-                  title="View your author profile"
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer ${
-                    darkMode
-                      ? "bg-[#131620] border-zinc-800 text-zinc-200"
-                      : "bg-white border-stone-300 text-stone-800"
-                  }`}
-                >
-                  <AuthorAvatar
-                    authorName={user.displayName || "Author"}
-                    photoUrl={user.photoURL}
-                    size="sm"
-                  />
-                  <span className="hidden sm:inline">{user.displayName?.split(" ")[0]}</span>
-                </button>
-                <button
-                  onClick={handleLogout}
-                  className={`text-xs px-3 py-2.5 rounded-xl border cursor-pointer ${
-                    darkMode
-                      ? "border-zinc-800 text-zinc-400 hover:text-white"
-                      : "border-stone-300 text-stone-600 hover:text-black"
-                  }`}
-                >
-                  Sign Out
-                </button>
-              </>
-            ) : (
-              <button
-                onClick={handleGoogleLogin}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2.5 rounded-xl text-sm cursor-pointer"
-              >
-                Sign in with Google to Publish
-              </button>
-            )}
-          </div>
-        </div>
-
-
-        {/* Main Navigation Tabs */}
+      <main className="px-4 pt-5 pb-8 md:p-10 max-w-5xl mx-auto">
+        {/* Top Ambient Header Card (Philips Hue / iOS Style) */}
         <div
-          className={`flex flex-wrap gap-2 mb-4 border-b pb-3 ${
-            darkMode ? "border-zinc-800" : "border-gray-200"
+          className={`rounded-[28px] p-5 md:p-7 mb-7 transition-all ${
+            darkMode
+              ? "bg-gradient-to-br from-[#4B4431] via-[#2C2B27] to-[#202023] shadow-lg shadow-black/25"
+              : "bg-gradient-to-br from-[#E7DEC3] via-[#EFECE2] to-white shadow-sm"
           }`}
         >
-          {MAIN_TABS.map((tab) => {
-            const isActive = activeTab === tab.code;
-            return (
-              <button
-                key={tab.code}
-                onClick={() => {
-                  setActiveTab(tab.code);
-                  setActiveCategory("All");
-                }}
-                className={`px-4 py-1.5 rounded-full text-sm font-medium cursor-pointer ${
-                  isActive
-                    ? darkMode
-                      ? "bg-white text-zinc-950"
-                      : "bg-gray-900 text-white"
-                    : darkMode
-                    ? "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
-                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <OpenShelfLogo darkMode={darkMode} />
+              <p
+                className={`text-xs mt-1 ${
+                  darkMode ? "text-stone-300/80" : "text-stone-600"
                 }`}
               >
-                {tab.label}{" "}
-                <span
-                  className={`text-xs ml-1 ${
-                    isActive
-                      ? darkMode
-                        ? "text-zinc-600"
-                        : "text-gray-300"
-                      : darkMode
-                      ? "text-zinc-500"
-                      : "text-gray-500"
+                {books.length} stories ready to read
+              </p>
+            </div>
+
+            {/* Circular iOS Action Pills */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={toggleDarkMode}
+                title="Toggle Theme"
+                className={`w-10 h-10 rounded-full flex items-center justify-center text-sm backdrop-blur-md transition cursor-pointer ${
+                  darkMode
+                    ? "bg-white/10 hover:bg-white/20 text-amber-200"
+                    : "bg-black/5 hover:bg-black/10 text-stone-800"
+                }`}
+              >
+                {darkMode ? "☀️" : "🌙"}
+              </button>
+
+              {user ? (
+                <>
+                  <button
+                    onClick={() => setShowPublishForm(!showPublishForm)}
+                    title="Publish Work"
+                    className={`w-10 h-10 rounded-full flex items-center justify-center text-lg font-medium backdrop-blur-md transition cursor-pointer ${
+                      showPublishForm
+                        ? "bg-amber-300 text-stone-950"
+                        : darkMode
+                        ? "bg-white/15 hover:bg-white/25 text-white"
+                        : "bg-stone-900 text-white"
+                    }`}
+                  >
+                    +
+                  </button>
+                  <button
+                    onClick={() =>
+                      handleOpenAuthor(
+                        user.displayName || "My Works",
+                        user.uid,
+                        user.photoURL
+                      )
+                    }
+                    className="rounded-full p-0.5 bg-white/15 cursor-pointer"
+                  >
+                    <AuthorAvatar
+                      authorName={user.displayName || "Author"}
+                      photoUrl={user.photoURL}
+                      size="sm"
+                    />
+                  </button>
+                  <button
+                    onClick={handleLogout}
+                    className={`hidden sm:inline-block text-xs px-3 py-2 rounded-full cursor-pointer ${
+                      darkMode
+                        ? "bg-white/10 text-stone-300 hover:text-white"
+                        : "bg-black/5 text-stone-700"
+                    }`}
+                  >
+                    Sign Out
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={handleGoogleLogin}
+                  className={`px-4 py-2 rounded-full text-xs font-semibold backdrop-blur-md cursor-pointer ${
+                    darkMode
+                      ? "bg-white/15 hover:bg-white/25 text-white"
+                      : "bg-stone-900 text-white"
                   }`}
                 >
-                  ({tabCounts[tab.code] || 0})
-                </span>
-              </button>
-            );
-          })}
+                  Sign In
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Search & Compact Language Selector Row */}
+          <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              placeholder="Search titles or authors..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className={`flex-1 rounded-2xl px-4 py-2.5 text-sm focus:outline-none backdrop-blur-md ${
+                darkMode
+                  ? "bg-black/25 text-stone-100 placeholder-stone-400"
+                  : "bg-white/80 text-stone-900 placeholder-stone-400"
+              }`}
+            />
+            <select
+              value={selectedLang}
+              onChange={(e) => {
+                setSelectedLang(e.target.value);
+                setActiveCategory("All");
+              }}
+              aria-label="Filter by language"
+              className={`rounded-2xl px-4 py-2.5 text-sm font-medium focus:outline-none cursor-pointer backdrop-blur-md ${
+                darkMode
+                  ? "bg-black/25 text-stone-200"
+                  : "bg-white/80 text-stone-800"
+              }`}
+            >
+              {LANGUAGE_OPTIONS.map((opt) => (
+                <option
+                  key={opt.code}
+                  value={opt.code}
+                  className={darkMode ? "bg-[#222226] text-stone-100" : "bg-white text-stone-900"}
+                >
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-{/* Sort Controls */}
-        <div className="flex flex-wrap items-center gap-2 text-xs mb-4">
-          <span className={darkMode ? "text-zinc-400" : "text-gray-500"}>Sort by:</span>
+
+        {/* MY SHELVES (Hue "My Scenes" Style Square Tiles) */}
+        <div className="mb-6">
+          <p
+            className={`text-[11px] font-semibold uppercase tracking-[0.16em] mb-3 px-1 ${
+              darkMode ? "text-stone-400" : "text-stone-500"
+            }`}
+          >
+            Shelves
+          </p>
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              {
+                id: "all",
+                label: "All Books",
+                count: counts.all,
+                orb: "from-amber-300 via-orange-300 to-rose-400",
+              },
+              {
+                id: "user_works",
+                label: "Indie Works",
+                count: counts.user_works,
+                orb: "from-violet-300 via-indigo-400 to-slate-600",
+              },
+              {
+                id: "bookmarks",
+                label: "Saved",
+                count: counts.bookmarks,
+                orb: "from-emerald-300 via-teal-400 to-cyan-600",
+              },
+            ].map((scene) => {
+              const active = activeScene === scene.id;
+              return (
+                <button
+                  key={scene.id}
+                  onClick={() => {
+                    setActiveScene(scene.id as "all" | "user_works" | "bookmarks");
+                    setActiveCategory("All");
+                  }}
+                  className={`rounded-3xl p-3.5 flex flex-col items-center justify-center text-center transition cursor-pointer ${
+                    active
+                      ? darkMode
+                        ? "bg-gradient-to-b from-[#6B6145] to-[#4A4331] text-white shadow-md"
+                        : "bg-gradient-to-b from-[#E5D9B6] to-[#D6C79C] text-stone-950 shadow-sm"
+                      : darkMode
+                      ? "bg-[#222226] hover:bg-[#29292E] text-stone-200"
+                      : "bg-white hover:bg-stone-50 text-stone-800 shadow-xs"
+                  }`}
+                >
+                  <div
+                    className={`w-11 h-11 rounded-full bg-gradient-to-br ${scene.orb} mb-2.5 shadow-inner flex items-center justify-center text-xs font-bold text-stone-950`}
+                  >
+                    {scene.count}
+                  </div>
+                  <span className="text-xs font-semibold tracking-tight">
+                    {scene.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Sort & Genre Filter Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6 no-scrollbar">
           {[
-            { id: "featured", label: "⭐ Most Famous" },
-            { id: "rating", label: "★ Top Rated" },
-            { id: "newest", label: "🕒 Newest" },
+            { id: "featured", label: "Featured" },
+            { id: "rating", label: "Top Rated" },
+            { id: "newest", label: "Recent" },
           ].map((opt) => (
             <button
               key={opt.id}
               onClick={() => setSortBy(opt.id as "featured" | "rating" | "newest")}
-              className={`px-3 py-1 rounded-full font-medium cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium shrink-0 transition cursor-pointer ${
                 sortBy === opt.id
-                  ? "bg-amber-500 text-white"
+                  ? darkMode
+                    ? "bg-amber-300 text-stone-950 font-semibold"
+                    : "bg-stone-900 text-white"
                   : darkMode
-                  ? "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
-                  : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                  ? "bg-[#222226] text-stone-300"
+                  : "bg-white text-stone-600 shadow-xs"
               }`}
             >
               {opt.label}
             </button>
           ))}
-        </div>
 
-        {/* Sub-Category Pills */}
-        {activeTab !== "user_works" && availableCategories.length > 1 && (
-          <div className="flex flex-wrap gap-2 mb-8">
-            {availableCategories.map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setActiveCategory(cat)}
-                className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
-                  activeCategory === cat
-                    ? "bg-indigo-600 text-white"
-                    : darkMode
-                    ? "bg-zinc-900 text-indigo-300 hover:bg-zinc-800"
-                    : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
-                }`}
-              >
-                {cat === "Indie Writer" ? "User Works" : cat}
-              </button>
-            ))}
-          </div>
-        )}
+          {activeScene !== "user_works" &&
+            availableCategories
+              .filter((c) => c !== "All")
+              .map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() =>
+                    setActiveCategory(activeCategory === cat ? "All" : cat)
+                  }
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium shrink-0 transition cursor-pointer ${
+                    activeCategory === cat
+                      ? darkMode
+                        ? "bg-stone-100 text-stone-950 font-semibold"
+                        : "bg-stone-800 text-white"
+                      : darkMode
+                      ? "bg-[#222226] text-stone-400"
+                      : "bg-white text-stone-600 shadow-xs"
+                  }`}
+                >
+                  {cat === "Indie Writer" ? "Indie" : cat}
+                </button>
+              ))}
+        </div>
 
         {/* User Publish Form */}
         {showPublishForm && (
           <form
             onSubmit={handlePublish}
-            className={`mb-10 p-6 border rounded-xl space-y-4 ${
-              darkMode
-                ? "bg-zinc-900 border-zinc-800"
-                : "bg-indigo-50/50 border-indigo-100"
+            className={`mb-8 p-6 rounded-3xl space-y-4 ${
+              darkMode ? "bg-[#222226]" : "bg-white shadow-sm"
             }`}
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold">Publish Your Original Work</h2>
-              <span
-                className={`text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full ${
-                  darkMode
-                    ? "bg-violet-950 text-violet-300"
-                    : "bg-violet-100 text-violet-800"
-                }`}
+              <h2 className="text-lg font-serif font-bold">Publish Original Work</h2>
+              <button
+                type="button"
+                onClick={() => setShowPublishForm(false)}
+                className="text-xs text-stone-400 hover:text-stone-200 cursor-pointer"
               >
-                Section: User Works
-              </span>
+                Close
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <input
                 type="text"
                 placeholder="Work Title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required
-                className={`border rounded-lg px-4 py-2 text-sm ${
-                  darkMode
-                    ? "bg-zinc-950 border-zinc-700 text-zinc-100"
-                    : "bg-white border-gray-300 text-gray-900"
+                className={`rounded-2xl px-4 py-2.5 text-sm focus:outline-none ${
+                  darkMode ? "bg-[#161618] text-stone-100" : "bg-stone-100 text-stone-900"
                 }`}
               />
               <input
@@ -1312,19 +1330,15 @@ const filteredBooks = useMemo(() => {
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
                 required
-                className={`border rounded-lg px-4 py-2 text-sm ${
-                  darkMode
-                    ? "bg-zinc-950 border-zinc-700 text-zinc-100"
-                    : "bg-white border-gray-300 text-gray-900"
+                className={`rounded-2xl px-4 py-2.5 text-sm focus:outline-none ${
+                  darkMode ? "bg-[#161618] text-stone-100" : "bg-stone-100 text-stone-900"
                 }`}
               />
               <select
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
-                className={`border rounded-lg px-4 py-2 text-sm ${
-                  darkMode
-                    ? "bg-zinc-950 border-zinc-700 text-zinc-100"
-                    : "bg-white border-gray-300 text-gray-900"
+                className={`rounded-2xl px-4 py-2.5 text-sm focus:outline-none ${
+                  darkMode ? "bg-[#161618] text-stone-100" : "bg-stone-100 text-stone-900"
                 }`}
               >
                 <option value="en">English</option>
@@ -1336,132 +1350,232 @@ const filteredBooks = useMemo(() => {
                 placeholder="Cover Image URL (optional)"
                 value={coverUrl}
                 onChange={(e) => setCoverUrl(e.target.value)}
-                className={`border rounded-lg px-4 py-2 text-sm ${
-                  darkMode
-                    ? "bg-zinc-950 border-zinc-700 text-zinc-100"
-                    : "bg-white border-gray-300 text-gray-900"
+                className={`rounded-2xl px-4 py-2.5 text-sm focus:outline-none ${
+                  darkMode ? "bg-[#161618] text-stone-100" : "bg-stone-100 text-stone-900"
                 }`}
               />
             </div>
 
             <textarea
-              rows={8}
-              placeholder="Write or paste your full story, poem, or book here..."
+              rows={7}
+              placeholder="Write or paste your full story, poem, or book..."
               value={content}
               onChange={(e) => setContent(e.target.value)}
               required
-              className={`w-full border rounded-lg p-4 text-sm font-serif ${
-                darkMode
-                  ? "bg-zinc-950 border-zinc-700 text-zinc-100"
-                  : "bg-white border-gray-300 text-gray-900"
+              className={`w-full rounded-2xl p-4 text-sm font-serif focus:outline-none ${
+                darkMode ? "bg-[#161618] text-stone-100" : "bg-stone-100 text-stone-900"
               }`}
             />
             <button
               type="submit"
               disabled={publishing}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-6 py-2.5 rounded-lg text-sm cursor-pointer disabled:opacity-50"
+              className="bg-amber-300 hover:bg-amber-200 text-stone-950 font-semibold px-6 py-2.5 rounded-full text-sm cursor-pointer disabled:opacity-50"
             >
-              {publishing ? "Publishing..." : "Publish to User Works"}
+              {publishing ? "Publishing..." : "Publish to Indie Works"}
             </button>
           </form>
         )}
 
-        {loading ? (
-          <p className={darkMode ? "text-zinc-400" : "text-gray-500"}>
-            Loading library...
-          </p>
-        ) : filteredBooks.length === 0 ? (
-          <p className={darkMode ? "text-zinc-400" : "text-gray-500"}>
-            {activeTab === "bookmarks"
-              ? "No bookmarked books yet. Click the star icon on any book to save it here!"
-              : activeTab === "user_works"
-              ? "No user works published yet. Click '+ Publish Your Work' to be the first!"
-              : "No books found in this category yet."}
-          </p>
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-            {filteredBooks.map((book) => {
-              const isUserWork = book.category === "Indie Writer";
-              const isBookmarked = bookmarkedIds.includes(book.id);
-              const savedPageNum = savedPages[book.id];
-              const bookLang = (book.language || "en").toUpperCase();
-              const stat = ratingStatsByBook[book.id];
-
-              return (
+        {/* Instant Skeleton Cards while initial 28 books load */}
+        {loading && books.length === 0 ? (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-5">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div
+                key={idx}
+                className={`rounded-3xl p-3 animate-pulse ${
+                  darkMode ? "bg-[#222226]" : "bg-white"
+                }`}
+              >
                 <div
-                  key={book.id}
-                  onClick={() => handleOpenBook(book)}
-                  className={`group border rounded-2xl p-3.5 cursor-pointer flex flex-col justify-between transition-transform duration-150 hover:-translate-y-1 shadow-xs [content-visibility:auto] [contain-intrinsic-size:320px] ${
-                    darkMode
-                      ? "bg-[#131620] border-zinc-800/90 hover:border-amber-500/40"
-                      : "bg-white border-stone-200/90 hover:border-amber-500/50 hover:shadow-md"
+                  className={`w-full h-52 rounded-2xl mb-3 ${
+                    darkMode ? "bg-[#2C2C32]" : "bg-stone-200"
                   }`}
-                >
-                  <div>
-                    <BookCoverCard
-                      book={book}
-                      isUserWork={isUserWork}
-                      isBookmarked={isBookmarked}
-                      bookLang={bookLang}
-                      onToggleBookmark={toggleBookmark}
-                    />
+                />
+                <div
+                  className={`h-3.5 w-3/4 rounded-full mb-2 ${
+                    darkMode ? "bg-[#2C2C32]" : "bg-stone-200"
+                  }`}
+                />
+                <div
+                  className={`h-3 w-1/2 rounded-full ${
+                    darkMode ? "bg-[#2C2C32]" : "bg-stone-200"
+                  }`}
+                />
+              </div>
+            ))}
+          </div>
+        ) : filteredBooks.length === 0 ? (
+          <div
+            className={`rounded-3xl p-8 text-center text-sm ${
+              darkMode ? "bg-[#222226] text-stone-400" : "bg-white text-stone-500"
+            }`}
+          >
+            {activeScene === "bookmarks"
+              ? "No saved books yet. Tap the star on any cover to save it here."
+              : activeScene === "user_works"
+              ? "No indie works published yet. Tap + at the top to share yours."
+              : "No books match your filter."}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-5">
+              {filteredBooks.slice(0, visibleLimit).map((book) => {
+                const isUserWork = book.category === "Indie Writer";
+                const isBookmarked = bookmarkedIds.includes(book.id);
+                const savedPageNum = savedPages[book.id];
+                const bookLang = (book.language || "en").toUpperCase();
+                const stat = ratingStatsByBook[book.id];
 
-                    <div className="flex items-center justify-between gap-1">
-                      <h2 className="font-semibold text-sm line-clamp-1">{book.title}</h2>
-                      {stat && (
-                        <span className="text-[11px] font-semibold text-amber-500 shrink-0">
-                          ★ {stat.avg} ({stat.count})
-                        </span>
-                      )}
-                    </div>
-                      <div className="flex items-center justify-between gap-2 mt-0.5">
-                      <button
-                        type="button"
-                        onClick={(e) =>
-                          handleOpenAuthor(
-                            book.author,
-                            book.authorId,
-                            book.authorPhoto,
-                            e
-                          )
-                        }
-                        className={`text-xs text-left line-clamp-1 hover:underline cursor-pointer ${
-                          darkMode
-                            ? "text-zinc-400 hover:text-indigo-400"
-                            : "text-gray-500 hover:text-indigo-600"
-                        }`}
-                      >
-                        {book.author}
-                      </button>
+                return (
+                  <div
+                    key={book.id}
+                    onClick={() => handleOpenBook(book)}
+                    className={`group rounded-3xl p-3 cursor-pointer flex flex-col justify-between transition-all duration-150 hover:-translate-y-0.5 [content-visibility:auto] [contain-intrinsic-size:300px] ${
+                      darkMode
+                        ? "bg-[#222226] hover:bg-[#29292E]"
+                        : "bg-white hover:shadow-md shadow-xs"
+                    }`}
+                  >
+                    <div>
+                      <BookCoverCard
+                        book={book}
+                        isUserWork={isUserWork}
+                        isBookmarked={isBookmarked}
+                        bookLang={bookLang}
+                        onToggleBookmark={toggleBookmark}
+                      />
 
-                      {user && book.authorId === user.uid && (
+                      <div className="flex items-center justify-between gap-1 px-1">
+                        <h2 className="font-semibold text-sm line-clamp-1">
+                          {book.title}
+                        </h2>
+                        {stat && (
+                          <span className="text-[11px] font-medium text-amber-400 shrink-0">
+                            ★ {stat.avg}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 mt-0.5 px-1">
                         <button
                           type="button"
-                          onClick={(e) => handleDeleteBook(book.id, e)}
-                          className="text-[11px] text-red-500 hover:underline shrink-0 cursor-pointer"
+                          onClick={(e) =>
+                            handleOpenAuthor(
+                              book.author,
+                              book.authorId,
+                              book.authorPhoto,
+                              e
+                            )
+                          }
+                          className={`text-xs text-left line-clamp-1 hover:underline cursor-pointer ${
+                            darkMode ? "text-stone-400" : "text-stone-500"
+                          }`}
                         >
-                          Delete
+                          {book.author}
                         </button>
-                      )}
+
+                        {user && book.authorId === user.uid && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteBook(book.id, e)}
+                            className="text-[11px] text-rose-400 hover:underline shrink-0 cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
                     </div>
 
+                    {savedPageNum > 0 && (
+                      <p className="text-[11px] font-medium mt-2 px-1 text-amber-400">
+                        Page {savedPageNum + 1} ›
+                      </p>
+                    )}
                   </div>
+                );
+              })}
+            </div>
 
-                  {savedPageNum > 0 && (
-                    <p
-                      className={`text-[11px] font-medium mt-2 ${
-                        darkMode ? "text-indigo-400" : "text-indigo-600"
-                      }`}
-                    >
-                      Continue on Page {savedPageNum + 1} →
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+            {visibleLimit < filteredBooks.length && (
+              <div className="mt-8 flex justify-center">
+                <button
+                  onClick={() => setVisibleLimit((prev) => prev + 24)}
+                  className={`px-6 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    darkMode
+                      ? "bg-[#222226] hover:bg-[#2C2C32] text-stone-200"
+                      : "bg-white hover:bg-stone-100 text-stone-800 shadow-xs"
+                  }`}
+                >
+                  Show More ({filteredBooks.length - visibleLimit} remaining)
+                </button>
+              </div>
+            )}
+          </>
         )}
       </main>
+
+      {/* Frosted iOS Bottom Tab Bar (Mobile) */}
+      <nav
+        className={`md:hidden fixed bottom-0 inset-x-0 z-40 border-t backdrop-blur-xl px-6 py-2.5 flex items-center justify-around ${
+          darkMode
+            ? "bg-[#19191C]/85 border-white/10 text-stone-400"
+            : "bg-white/85 border-stone-200 text-stone-500"
+        }`}
+      >
+        <button
+          onClick={() => {
+            setActiveScene("all");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer ${
+            activeScene === "all" ? "text-amber-400" : ""
+          }`}
+        >
+          <span className="text-base">📚</span>
+          <span>Library</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveScene("user_works");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer ${
+            activeScene === "user_works" ? "text-amber-400" : ""
+          }`}
+        >
+          <span className="text-base">✍️</span>
+          <span>Indie</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveScene("bookmarks");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer ${
+            activeScene === "bookmarks" ? "text-amber-400" : ""
+          }`}
+        >
+          <span className="text-base">★</span>
+          <span>Saved</span>
+        </button>
+
+        <button
+          onClick={() => {
+            if (user) {
+              setShowPublishForm((prev) => !prev);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            } else {
+              handleGoogleLogin();
+            }
+          }}
+          className="flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer"
+        >
+          <span className="text-base">＋</span>
+          <span>{user ? "Publish" : "Sign In"}</span>
+        </button>
+      </nav>
     </div>
   );
 }
