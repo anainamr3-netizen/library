@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
-
+import { Analytics } from "@vercel/analytics/next";
 const fraunces = Fraunces({
   subsets: ["latin"],
   variable: "--font-serif",
@@ -28,6 +28,7 @@ export default function RootLayout({
     <html lang="en" className={`${fraunces.variable} ${jakarta.variable}`}>
       <body className="font-sans antialiased selection:bg-amber-400/30 selection:text-amber-900">
         {children}
+       <Analytics/> 
       </body>
     </html>
   );
