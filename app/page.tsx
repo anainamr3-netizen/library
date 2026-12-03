@@ -11,6 +11,7 @@ import {
   query,
   orderBy,
   limit,
+  increment,
   serverTimestamp,
 } from "firebase/firestore";
 import { signInWithPopup, signOut, onAuthStateChanged, User } from "firebase/auth";
@@ -29,6 +30,23 @@ interface Review {
   rating: number;
   comment: string;
   createdAt?: any;
+}
+
+interface AuthorProfile {
+  id: string;
+  name: string;
+  photoUrl?: string | null;
+  bio?: string | null;
+  bookCount?: number;
+  languages?: string[];
+}
+
+function toAuthorSlug(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\p{L}]+/gu, "-")
+    .replace(/^-|-$/g, "");
 }
 
 function OpenShelfLogo({ darkMode }: { darkMode: boolean }) {
@@ -115,7 +133,7 @@ function AuthorAvatar({
       ? "w-6 h-6 text-[10px]"
       : size === "lg"
       ? "w-20 h-20 text-2xl"
-      : "w-10 h-10 text-sm";
+      : "w-12 h-12 text-sm";
 
   const initials = (authorName || "A")
     .split(" ")
@@ -282,11 +300,12 @@ function getPopularityScore(
 
 export default function Home() {
   const [search, setSearch] = useState("");
-  const [activeScene, setActiveScene] = useState<"all" | "user_works" | "bookmarks">("all");
+  const [activeScene, setActiveScene] = useState<"all" | "user_works" | "bookmarks" | "authors">("all");
   const [selectedLang, setSelectedLang] = useState("all");
   const [activeCategory, setActiveCategory] = useState("All");
   const [sortBy, setSortBy] = useState<"featured" | "rating" | "newest">("featured");
   const [books, setBooks] = useState<any[]>([]);
+  const [authorsList, setAuthorsList] = useState<AuthorProfile[]>([]);
   const [allReviews, setAllReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [visibleLimit, setVisibleLimit] = useState(24);
@@ -298,6 +317,7 @@ export default function Home() {
     name: string;
     authorId?: string | null;
     photoUrl?: string | null;
+    bio?: string | null;
   } | null>(null);
 
   const [page, setPage] = useState(0);
@@ -336,6 +356,12 @@ export default function Home() {
           setBooks(parsed);
           setLoading(false);
         }
+      }
+
+      const cachedAuthors = localStorage.getItem("openshelf_authors_v1");
+      if (cachedAuthors) {
+        const parsedAuthors = JSON.parse(cachedAuthors);
+        if (Array.isArray(parsedAuthors)) setAuthorsList(parsedAuthors);
       }
     } catch (e) {
       console.error("Failed to load preferences:", e);
@@ -393,9 +419,10 @@ export default function Home() {
         } catch {}
       }
 
-      const [fullBooksSnap, reviewsSnap] = await Promise.all([
+      const [fullBooksSnap, reviewsSnap, authorsSnap] = await Promise.all([
         getDocs(query(collection(db, "books"), orderBy("createdAt", "desc"))),
         getDocs(query(collection(db, "reviews"), orderBy("createdAt", "desc"))),
+        getDocs(collection(db, "authors")),
       ]);
 
       const fullBookList = fullBooksSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -406,6 +433,17 @@ export default function Home() {
         ...(d.data() as Omit<Review, "id">),
       }));
       setAllReviews(reviewList);
+
+      const fetchedAuthors = authorsSnap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AuthorProfile, "id">),
+        }))
+        .sort((a, b) => (b.bookCount || 0) - (a.bookCount || 0));
+      setAuthorsList(fetchedAuthors);
+      try {
+        localStorage.setItem("openshelf_authors_v1", JSON.stringify(fetchedAuthors));
+      } catch {}
     } catch (e) {
       console.error("Error loading data:", e);
     }
@@ -416,17 +454,27 @@ export default function Home() {
     fetchBooksAndReviews();
   }, []);
 
+  const authorsByName = useMemo(() => {
+    const map = new Map<string, AuthorProfile>();
+    for (const a of authorsList) {
+      if (a.name) map.set(a.name.trim().toLowerCase(), a);
+    }
+    return map;
+  }, [authorsList]);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (firebaseUser) {
-        setAuthor((prev) => prev || firebaseUser.displayName || "");
-        setReviewerName((prev) => prev || firebaseUser.displayName || "");
+        const displayName = firebaseUser.displayName || "Indie Author";
+        setAuthor((prev) => prev || displayName);
+        setReviewerName((prev) => prev || displayName);
         try {
+          const slug = toAuthorSlug(displayName) || firebaseUser.uid;
           await setDoc(
-            doc(db, "authors", firebaseUser.uid),
+            doc(db, "authors", slug),
             {
-              name: firebaseUser.displayName || "Indie Author",
+              name: displayName,
               photoUrl: firebaseUser.photoURL || null,
               updatedAt: serverTimestamp(),
             },
@@ -460,8 +508,14 @@ export default function Home() {
     e?: React.MouseEvent
   ) => {
     if (e) e.stopPropagation();
+    const enriched = authorsByName.get((name || "").trim().toLowerCase());
     setReadingBook(null);
-    setSelectedAuthor({ name, authorId, photoUrl });
+    setSelectedAuthor({
+      name,
+      authorId,
+      photoUrl: photoUrl || enriched?.photoUrl || null,
+      bio: enriched?.bio || null,
+    });
     window.history.pushState({ author: name }, "", `?author=${encodeURIComponent(name)}`);
     window.scrollTo({ top: 0 });
   };
@@ -525,9 +579,10 @@ export default function Home() {
     setPublishing(true);
 
     try {
+      const cleanAuthor = author.trim();
       await addDoc(collection(db, "books"), {
         title: title.trim(),
-        author: author.trim(),
+        author: cleanAuthor,
         authorId: user.uid,
         authorPhoto: user.photoURL || null,
         category: "Indie Writer",
@@ -536,6 +591,19 @@ export default function Home() {
         content: content.slice(0, 900000),
         createdAt: serverTimestamp(),
       });
+
+      const authorSlug = toAuthorSlug(cleanAuthor) || user.uid;
+      await setDoc(
+        doc(db, "authors", authorSlug),
+        {
+          name: cleanAuthor,
+          photoUrl: user.photoURL || null,
+          bookCount: increment(1),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
       setTitle("");
       setCoverUrl("");
       setContent("");
@@ -606,15 +674,31 @@ export default function Home() {
       all: books.length,
       user_works: books.filter((b) => b.category === "Indie Writer").length,
       bookmarks: books.filter((b) => bookmarkedIds.includes(b.id)).length,
+      authors: authorsList.length,
     };
-  }, [books, bookmarkedIds]);
+  }, [books, bookmarkedIds, authorsList]);
+
+  const filteredAuthors = useMemo(() => {
+    return authorsList.filter((a) => {
+      const matchesLang =
+        selectedLang === "all" ||
+        !a.languages ||
+        a.languages.length === 0 ||
+        a.languages.includes(selectedLang);
+      const matchesSearch =
+        !search.trim() ||
+        a.name?.toLowerCase().includes(search.toLowerCase()) ||
+        a.bio?.toLowerCase().includes(search.toLowerCase());
+      return matchesLang && matchesSearch;
+    });
+  }, [authorsList, selectedLang, search]);
 
   const availableCategories = useMemo(() => {
     const set = new Set<string>(["All"]);
     for (const book of books) {
       const code = book.language || "en";
       const matchesScene =
-        activeScene === "all"
+        activeScene === "all" || activeScene === "authors"
           ? true
           : activeScene === "user_works"
           ? book.category === "Indie Writer"
@@ -631,7 +715,7 @@ export default function Home() {
     const matched = books.filter((book) => {
       const bookLang = book.language || "en";
       const matchesScene =
-        activeScene === "all"
+        activeScene === "all" || activeScene === "authors"
           ? true
           : activeScene === "user_works"
           ? book.category === "Indie Writer"
@@ -664,6 +748,7 @@ export default function Home() {
     const isBookmarked = bookmarkedIds.includes(readingBook.id);
     const bookReviews = allReviews.filter((r) => r.bookId === readingBook.id);
     const bookStat = ratingStatsByBook[readingBook.id];
+    const authorMeta = authorsByName.get((readingBook.author || "").trim().toLowerCase());
 
     const cleanText = (readingBook.content || "")
       .replace(/^[\s\S]*?\*\*\*\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[\s\S]*?\*\*\*\s*/i, "")
@@ -779,7 +864,7 @@ export default function Home() {
                   handleOpenAuthor(
                     readingBook.author,
                     readingBook.authorId,
-                    readingBook.authorPhoto
+                    readingBook.authorPhoto || authorMeta?.photoUrl
                   )
                 }
                 className={`mt-1 inline-flex items-center gap-2 text-sm hover:opacity-80 cursor-pointer ${
@@ -788,7 +873,7 @@ export default function Home() {
               >
                 <AuthorAvatar
                   authorName={readingBook.author}
-                  photoUrl={readingBook.authorPhoto}
+                  photoUrl={readingBook.authorPhoto || authorMeta?.photoUrl}
                   size="sm"
                 />
                 <span>{readingBook.author} ›</span>
@@ -963,6 +1048,9 @@ export default function Home() {
     const isIndieAuthor =
       Boolean(selectedAuthor.authorId) ||
       authorBooks.some((b) => b.category === "Indie Writer");
+    const enrichedAuthor = authorsByName.get(selectedAuthor.name.trim().toLowerCase());
+    const displayBio = selectedAuthor.bio || enrichedAuthor?.bio;
+    const displayPhoto = selectedAuthor.photoUrl || enrichedAuthor?.photoUrl;
 
     return (
       <div
@@ -987,10 +1075,10 @@ export default function Home() {
           >
             <AuthorAvatar
               authorName={selectedAuthor.name}
-              photoUrl={selectedAuthor.photoUrl}
+              photoUrl={displayPhoto}
               size="lg"
             />
-            <div>
+            <div className="flex-1 min-w-0">
               <span className="text-[11px] font-semibold uppercase tracking-widest text-amber-500">
                 {isIndieAuthor ? "Indie Writer" : "Classic Author"}
               </span>
@@ -1000,6 +1088,15 @@ export default function Home() {
               <p className={`text-sm mt-1 ${darkMode ? "text-stone-400" : "text-stone-600"}`}>
                 {authorBooks.length} {authorBooks.length === 1 ? "work" : "works"} in OpenShelf
               </p>
+              {displayBio && (
+                <p
+                  className={`text-xs md:text-sm mt-3 leading-relaxed max-w-2xl ${
+                    darkMode ? "text-stone-300" : "text-stone-700"
+                  }`}
+                >
+                  {displayBio}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1149,7 +1246,11 @@ export default function Home() {
           <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
             <input
               type="text"
-              placeholder="Search titles or authors..."
+              placeholder={
+                activeScene === "authors"
+                  ? "Search authors..."
+                  : "Search titles or authors..."
+              }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className={`flex-1 rounded-2xl px-4 py-2.5 text-sm focus:outline-none backdrop-blur-md ${
@@ -1193,13 +1294,19 @@ export default function Home() {
           >
             Shelves
           </p>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
               {
                 id: "all",
                 label: "All Books",
                 count: counts.all,
                 orb: "from-amber-300 via-orange-300 to-rose-400",
+              },
+              {
+                id: "authors",
+                label: "Authors",
+                count: counts.authors,
+                orb: "from-sky-300 via-blue-400 to-indigo-500",
               },
               {
                 id: "user_works",
@@ -1219,7 +1326,7 @@ export default function Home() {
                 <button
                   key={scene.id}
                   onClick={() => {
-                    setActiveScene(scene.id as "all" | "user_works" | "bookmarks");
+                    setActiveScene(scene.id as "all" | "user_works" | "bookmarks" | "authors");
                     setActiveCategory("All");
                   }}
                   className={`rounded-3xl p-3.5 flex flex-col items-center justify-center text-center transition cursor-pointer ${
@@ -1246,53 +1353,55 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Sort & Genre Filter Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6 no-scrollbar">
-          {[
-            { id: "featured", label: "Featured" },
-            { id: "rating", label: "Top Rated" },
-            { id: "newest", label: "Recent" },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              onClick={() => setSortBy(opt.id as "featured" | "rating" | "newest")}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-medium shrink-0 transition cursor-pointer ${
-                sortBy === opt.id
-                  ? darkMode
-                    ? "bg-amber-300 text-stone-950 font-semibold"
-                    : "bg-stone-900 text-white"
-                  : darkMode
-                  ? "bg-[#222226] text-stone-300"
-                  : "bg-white text-stone-600 shadow-xs"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        {/* Sort & Genre Filter Pills (Hidden when viewing Authors directory) */}
+        {activeScene !== "authors" && (
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6 no-scrollbar">
+            {[
+              { id: "featured", label: "Featured" },
+              { id: "rating", label: "Top Rated" },
+              { id: "newest", label: "Recent" },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                onClick={() => setSortBy(opt.id as "featured" | "rating" | "newest")}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium shrink-0 transition cursor-pointer ${
+                  sortBy === opt.id
+                    ? darkMode
+                      ? "bg-amber-300 text-stone-950 font-semibold"
+                      : "bg-stone-900 text-white"
+                    : darkMode
+                    ? "bg-[#222226] text-stone-300"
+                    : "bg-white text-stone-600 shadow-xs"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
 
-          {activeScene !== "user_works" &&
-            availableCategories
-              .filter((c) => c !== "All")
-              .map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() =>
-                    setActiveCategory(activeCategory === cat ? "All" : cat)
-                  }
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium shrink-0 transition cursor-pointer ${
-                    activeCategory === cat
-                      ? darkMode
-                        ? "bg-stone-100 text-stone-950 font-semibold"
-                        : "bg-stone-800 text-white"
-                      : darkMode
-                      ? "bg-[#222226] text-stone-400"
-                      : "bg-white text-stone-600 shadow-xs"
-                  }`}
-                >
-                  {cat === "Indie Writer" ? "Indie" : cat}
-                </button>
-              ))}
-        </div>
+            {activeScene !== "user_works" &&
+              availableCategories
+                .filter((c) => c !== "All")
+                .map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() =>
+                      setActiveCategory(activeCategory === cat ? "All" : cat)
+                    }
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium shrink-0 transition cursor-pointer ${
+                      activeCategory === cat
+                        ? darkMode
+                          ? "bg-stone-100 text-stone-950 font-semibold"
+                          : "bg-stone-800 text-white"
+                        : darkMode
+                        ? "bg-[#222226] text-stone-400"
+                        : "bg-white text-stone-600 shadow-xs"
+                    }`}
+                  >
+                    {cat === "Indie Writer" ? "Indie" : cat}
+                  </button>
+                ))}
+          </div>
+        )}
 
         {/* User Publish Form */}
         {showPublishForm && (
@@ -1376,8 +1485,66 @@ export default function Home() {
           </form>
         )}
 
-        {/* Instant Skeleton Cards while initial 28 books load */}
-        {loading && books.length === 0 ? (
+        {/* AUTHORS DIRECTORY GRID */}
+        {activeScene === "authors" ? (
+          filteredAuthors.length === 0 ? (
+            <div
+              className={`rounded-3xl p-8 text-center text-sm ${
+                darkMode ? "bg-[#222226] text-stone-400" : "bg-white text-stone-500"
+              }`}
+            >
+              No authors match your search.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredAuthors.map((authProfile) => (
+                <button
+                  key={authProfile.id}
+                  type="button"
+                  onClick={() =>
+                    handleOpenAuthor(authProfile.name, null, authProfile.photoUrl)
+                  }
+                  className={`rounded-3xl p-4 flex items-start gap-3.5 text-left transition-all hover:-translate-y-0.5 cursor-pointer ${
+                    darkMode
+                      ? "bg-[#222226] hover:bg-[#29292E]"
+                      : "bg-white hover:shadow-md shadow-xs"
+                  }`}
+                >
+                  <AuthorAvatar
+                    authorName={authProfile.name}
+                    photoUrl={authProfile.photoUrl}
+                    size="md"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-semibold text-sm line-clamp-1">
+                        {authProfile.name}
+                      </h3>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 font-medium ${
+                          darkMode
+                            ? "bg-white/10 text-amber-300"
+                            : "bg-stone-100 text-stone-700"
+                        }`}
+                      >
+                        {authProfile.bookCount || 1}{" "}
+                        {(authProfile.bookCount || 1) === 1 ? "work" : "works"}
+                      </span>
+                    </div>
+                    <p
+                      className={`text-xs mt-1.5 line-clamp-2 leading-relaxed ${
+                        darkMode ? "text-stone-400" : "text-stone-600"
+                      }`}
+                    >
+                      {authProfile.bio || "Explore works on OpenShelf"}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )
+        ) : loading && books.length === 0 ? (
+          /* Instant Skeleton Cards while initial 28 books load */
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-5">
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
@@ -1516,7 +1683,7 @@ export default function Home() {
 
       {/* Frosted iOS Bottom Tab Bar (Mobile) */}
       <nav
-        className={`md:hidden fixed bottom-0 inset-x-0 z-40 border-t backdrop-blur-xl px-6 py-2.5 flex items-center justify-around ${
+        className={`md:hidden fixed bottom-0 inset-x-0 z-40 border-t backdrop-blur-xl px-4 py-2.5 flex items-center justify-around ${
           darkMode
             ? "bg-[#19191C]/85 border-white/10 text-stone-400"
             : "bg-white/85 border-stone-200 text-stone-500"
@@ -1533,6 +1700,19 @@ export default function Home() {
         >
           <span className="text-base">📚</span>
           <span>Library</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveScene("authors");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer ${
+            activeScene === "authors" ? "text-amber-400" : ""
+          }`}
+        >
+          <span className="text-base">👤</span>
+          <span>Authors</span>
         </button>
 
         <button
